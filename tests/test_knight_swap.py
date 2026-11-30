@@ -56,7 +56,7 @@ def test_known_connected_board():
 
 def test_valid_knight_moves():
     """Test that all edges in generated board represent valid knight moves"""
-    config = KnightSwapConfig(min_nodes=6, max_nodes=6)
+    config = KnightSwapConfig(min_nodes=6, max_nodes=6, seed=42)
     dataset = KnightSwapDataset(config)
 
     board = dataset[0]["metadata"]["board"]
@@ -75,7 +75,7 @@ def test_knight_move_validation():
 
 def test_simple_solvable_puzzle():
     """Test a minimal solvable puzzle with one piece each"""
-    config = KnightSwapConfig(min_nodes=6, max_nodes=6, min_pieces=1, max_pieces=1, impossible_ratio=0.0)
+    config = KnightSwapConfig(min_nodes=6, max_nodes=6, min_pieces=1, max_pieces=1, impossible_ratio=0.0, seed=42)
     dataset = KnightSwapDataset(config)
 
     # Try to find a solvable puzzle
@@ -91,7 +91,7 @@ def test_simple_solvable_puzzle():
 
 def test_impossible_puzzle():
     """Test that impossible puzzles are correctly identified"""
-    config = KnightSwapConfig(min_nodes=6, max_nodes=6, min_pieces=2, max_pieces=2, impossible_ratio=1.0)
+    config = KnightSwapConfig(min_nodes=6, max_nodes=6, min_pieces=2, max_pieces=2, impossible_ratio=1.0, seed=42)
     dataset = KnightSwapDataset(config)
 
     puzzle = dataset[0]
@@ -101,7 +101,7 @@ def test_impossible_puzzle():
 
 def test_alternating_turns():
     """Test that solutions follow alternating turns rule"""
-    config = KnightSwapConfig(impossible_ratio=0.0)
+    config = KnightSwapConfig(impossible_ratio=0.0, seed=42)
     dataset = KnightSwapDataset(config)
 
     # Find a solvable puzzle
@@ -121,7 +121,7 @@ def test_alternating_turns():
 
 def test_solution_validation():
     """Test that solutions reach the target state"""
-    config = KnightSwapConfig(impossible_ratio=0.0)
+    config = KnightSwapConfig(impossible_ratio=0.0, seed=42)
     dataset = KnightSwapDataset(config)
 
     # Find a solvable puzzle
@@ -147,7 +147,7 @@ def test_solution_validation():
 
 def test_score_calculation():
     """Test scoring for different answer types"""
-    config = KnightSwapConfig()
+    config = KnightSwapConfig(seed=42)
     dataset = KnightSwapDataset(config)
 
     # Get a sample puzzle
