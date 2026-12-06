@@ -79,6 +79,16 @@ def test_coin_flip_score_answer():
         assert 0.0 <= reward_partial <= 1.0
 
 
+def test_coin_flip_score_answer_overflow():
+    """Test that an answer too large for a float scores 0.0 instead of raising"""
+    config = CoinFlipConfig(size=1, seed=42)
+    dataset = CoinFlipDataset(config)
+    entry = dataset[0]
+
+    assert dataset.score_answer(entry["answer"], entry) == 1.0
+    assert dataset.score_answer("1" * 1000, entry) == 0.0
+
+
 def test_coin_flip_curriculum():
     """Test curriculum generates valid configurations and increments attributes"""
 

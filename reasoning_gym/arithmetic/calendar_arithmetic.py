@@ -483,7 +483,7 @@ class CalendarArithmeticDataset(ProceduralDataset):
                 relative_error = abs(ans_num - oracle_num) / oracle_num
                 return max(0.0, math.exp(-5 * relative_error))
 
-            except (ValueError, AttributeError):
+            except (ValueError, AttributeError, OverflowError):
                 return 0.0
 
         elif task == CalendarTask.IS_LEAP_YEAR.value:

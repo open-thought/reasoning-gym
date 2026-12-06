@@ -273,7 +273,7 @@ class TimeIntervalsDataset(ProceduralDataset):
                     max_diff = self.config.max_date_difference_days
                     diff = abs(actual - expected)
                     return max(0.0, 1.0 - (diff / max_diff))
-                except (ValueError, IndexError):
+                except (ValueError, IndexError, OverflowError):
                     return 0.0
 
             elif task_type.startswith("time"):
@@ -322,7 +322,7 @@ class TimeIntervalsDataset(ProceduralDataset):
                 diff = abs(actual_seconds - expected_seconds)
                 return max(0.0, 1.0 - (diff / max_diff))
 
-        except (ValueError, IndexError):
+        except (ValueError, IndexError, OverflowError):
             return 0.0  # Invalid format
 
         return 0.0
