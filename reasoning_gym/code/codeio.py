@@ -4,7 +4,14 @@ from dataclasses import dataclass
 from random import Random
 from typing import Any, Optional
 
-import zss
+try:
+    # The same distances from compiled code; zss and the Python Levenshtein below are used without lynxteds.
+    from lynxteds import zss
+    from rapidfuzz.distance.Levenshtein import distance as _levenshtein  # installed with lynxteds
+except ImportError:
+    import zss
+
+    _levenshtein = None
 
 from ..coaching import BaseCurriculum, ScalarAttributeDefinition
 from ..data import get_data_file_path
@@ -166,6 +173,8 @@ class CodeIODataset(ProceduralDataset):
 
         def _str_edit_distance(str1, str2):
             """Compute Levenshtein edit distance between two strings."""
+            if _levenshtein is not None:
+                return _levenshtein(str1, str2)
             m, n = len(str1), len(str2)
             prev = list(range(n + 1))
             curr = [0] * (n + 1)
