@@ -127,7 +127,7 @@ class CoinFlipDataset(ProceduralDataset):
         try:
             answer_float = float(Fraction(answer))
             oracle_answer_float = float(Fraction(oracle_answer))
-        except (ValueError, ZeroDivisionError):
+        except (ValueError, ZeroDivisionError, OverflowError):
             return reward
 
         if abs(answer_float - oracle_answer_float) <= tol:

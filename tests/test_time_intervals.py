@@ -91,6 +91,23 @@ def test_time_intervals_scoring():
             assert 0 < score < 1
 
 
+def test_time_intervals_scoring_huge_number():
+    """Test that a huge integer answer scores 0.0 instead of raising"""
+    config = TimeIntervalsConfig(seed=42, size=50)
+    dataset = TimeIntervalsDataset(config)
+
+    # Each huge answer targets one branch: date, time*, datetime*
+    task_types = [item["metadata"]["task_type"] for item in dataset]
+    assert "date" in task_types
+    assert any(task_type.startswith("time") for task_type in task_types)
+    assert any(task_type.startswith("datetime") for task_type in task_types)
+
+    for item in dataset:
+        assert dataset.score_answer(item["answer"], item) == 1.0
+        for answer in ["1" * 1000, "1" * 1000 + ":00", "1" * 400 + " days, 00:00"]:
+            assert dataset.score_answer(answer, item) == 0.0
+
+
 def test_oracle_answer():
     """Test that generated answer is marked correct"""
     config = TimeIntervalsConfig(seed=42, size=500)

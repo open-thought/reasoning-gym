@@ -135,6 +135,20 @@ def test_scoring_function():
     assert dataset.score_answer(None, boolean_item) == 0.0
 
 
+def test_scoring_function_huge_number():
+    """Test that a huge integer answer scores 0.0 instead of raising."""
+    config = CalendarArithmeticConfig(seed=42, size=50)
+    dataset = CalendarArithmeticDataset(config)
+
+    # The guarded division only runs for the tasks with a numeric answer
+    numeric_tasks = {"count_days", "count_business_days", "recurring_event_day"}
+    assert any(item["metadata"]["task"] in numeric_tasks for item in dataset)
+
+    for item in dataset:
+        assert dataset.score_answer(item["answer"], item) == 1.0
+        assert dataset.score_answer("1" * 1000, item) == 0.0
+
+
 def test_calendar_date_consistency():
     """Test that dates in metadata are consistent with config year."""
     config = CalendarArithmeticConfig(year=2024, seed=42, size=50)
