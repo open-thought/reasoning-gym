@@ -129,20 +129,20 @@ def test_number_sorting_score_answer():
     # Create a mock entry similar to the example provided
     mock_entry = {
         "question": "Sort these numbers in ascending order: -16.5, -83.6, -95.7, -97.8, 61.5, 71.08, -92.85",
-        "answer": "['-97.8', '-95.7', '-92.8', '-83.6', '-16.5', '61.5', '71.1']",
+        "answer": "['-97.8', '-95.7', '-92.85', '-83.6', '-16.5', '61.5', '71.08']",
         "metadata": {
             "direction": "ascending",
             "original_numbers": ["-16.5", "-83.6", "-95.7", "-97.8", "61.5", "71.08", "-92.85"],
-            "sorted_numbers": ["-97.8", "-95.7", "-92.8", "-83.6", "-16.5", "61.5", "71.1"],
+            "sorted_numbers": ["-97.8", "-95.7", "-92.85", "-83.6", "-16.5", "61.5", "71.08"],
         },
     }
 
     # Test case 1: Exact match should score 1.0
-    exact_match = "['-97.8', '-95.7', '-92.8', '-83.6', '-16.5', '61.5', '71.1']"
+    exact_match = "['-97.8', '-95.7', '-92.85', '-83.6', '-16.5', '61.5', '71.08']"
     assert dataset.score_answer(exact_match, mock_entry) == 1.0
 
-    # Test case 2: Answer with small numerical differences but correct order should score 1.0
-    close_match = "['-97.8', '-95.7', '-92.85', '-83.6', '-16.5', '61.5', '71.08']"
+    # Test case 2: Same values written differently should score 1.0
+    close_match = "['-97.80', '-95.7', '-92.850', '-83.6', '-16.5', '61.50', '71.08']"
     assert dataset.score_answer(close_match, mock_entry) == 1.0
 
     # Test case 3: Incorrectly sorted answer should score 0.0
@@ -166,11 +166,39 @@ def test_number_sorting_score_answer():
 
     # Test case 8: Descending order test
     descending_entry = {
-        "answer": "['71.1', '61.5', '-16.5', '-83.6', '-92.8', '-95.7', '-97.8']",
+        "answer": "['71.08', '61.5', '-16.5', '-83.6', '-92.85', '-95.7', '-97.8']",
         "metadata": {
             "direction": "descending",
-            "sorted_numbers": ["71.1", "61.5", "-16.5", "-83.6", "-92.8", "-95.7", "-97.8"],
+            "sorted_numbers": ["71.08", "61.5", "-16.5", "-83.6", "-92.85", "-95.7", "-97.8"],
         },
     }
     descending_match = "['71.08', '61.5', '-16.5', '-83.6', '-92.85', '-95.7', '-97.8']"
     assert dataset.score_answer(descending_match, descending_entry) == 1.0
+
+
+def test_number_sorting_score_answer_rejects_numbers_not_in_input():
+    """Every number must match the input; changing one by less than 1 is a wrong answer (#607)."""
+    dataset = NumberSortingDataset(NumberSortingConfig(seed=42, size=20))
+    entry = dataset[0]
+    assert entry["answer"] == "['-95.0', '-51.0', '47.29', '48.13']"
+
+    assert dataset.score_answer("['-94.0', '-51.0', '47.29', '48.13']", entry) == 0.0
+    assert dataset.score_answer('["-94.1", "-50.1", "48.19", "49.03"]', entry) == 0.0
+    assert dataset.score_answer("['-95.0', '-51.0', '47.3', '48.13']", entry) == 0.0
+    assert dataset.score_answer("['-95', '-51', '47', '48']", entry) == 0.0
+
+    # The same values written differently still score 1.0
+    assert dataset.score_answer(entry["answer"], entry) == 1.0
+    assert dataset.score_answer("['-95', '-51.00', '47.290', '48.13']", entry) == 1.0
+    assert dataset.score_answer("[-95.0, -51.0, 47.29, 48.13]", entry) == 1.0
+
+
+def test_number_sorting_score_answer_many_decimals():
+    """Numbers with up to 7 decimals (the curriculum's top level) differ by 1e-7 and must stay distinct."""
+    config = NumberSortingConfig(seed=7, size=50, min_decimals=7, max_decimals=7, min_value=-10000, max_value=10000)
+    dataset = NumberSortingDataset(config)
+    for entry in dataset:
+        assert dataset.score_answer(entry["answer"], entry) == 1.0
+        numbers = [float(n) for n in entry["metadata"]["sorted_numbers"]]
+        numbers[-1] += 1e-7 if entry["metadata"]["direction"] == "ascending" else -1e-7
+        assert dataset.score_answer(str([repr(round(n, 7)) for n in numbers]), entry) == 0.0
