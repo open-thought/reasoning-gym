@@ -2,7 +2,7 @@ import re
 from collections import deque
 from dataclasses import dataclass
 from random import Random
-from typing import Any, Optional
+from typing import Any, Optional, Sequence
 
 from ..coaching import BaseCurriculum, ScalarAttributeDefinition
 from ..factory import ProceduralDataset, register_dataset
@@ -30,7 +30,7 @@ class QuantumLockDataset(ProceduralDataset):
     def __init__(self, config: QuantumLockConfig):
         self._prompt_templates = [
             """\
-In front of you are some buttons, a light, and a number. The light will toggle between red and green whenever you press a button. Each button performs a mathematical operation to the number, but the operation may depend on the state of the light.
+In front of you are some buttons, a light, and a number. The light will toggle between red and green whenever you press a button. Each button performs a mathematical operation to the number, but you may only press a button when its color matches the light or it is marked "any".
 You must press the shortest correct sequence of buttons to reach the target value. Your answer should be a sequence of buttons separated by '→', for example: A → B → C
 
 Start: {initial_value} ({initial_state})
@@ -178,28 +178,22 @@ Buttons:
         if not isinstance(answer, str):
             return 0.0
 
-        # Normalize both answers
-        def normalize_seq(seq: str) -> list[str]:
-            return [c.upper() for c in re.findall(r"[A-C]", seq.upper())]
+        # Accept compact sequences and common separators, but never discard unknown buttons.
+        sequence = re.sub(r"->|[→,\s]", "", answer.upper())
+        if not sequence:
+            return 0.0
 
-        user_sequence = normalize_seq(answer)
-        target_sequence = normalize_seq(entry["answer"])
+        metadata = entry["metadata"]
+        try:
+            final_value = self.simulate_sequence(metadata, sequence, strict=True)
+        except ValueError:
+            return 0.0
+        if final_value != metadata["target_value"]:
+            return 0.0
+        return 1.0 if len(sequence) == len(metadata["solution_path"]) else 0.5
 
-        # Exact sequence match required
-        if user_sequence == target_sequence:
-            return 1.0
-
-        # Partial credit for reaching target (optional)
-        final_state = self.simulate_sequence(entry["metadata"], user_sequence)
-        if final_state == entry["metadata"]["target_value"]:
-            if len(user_sequence) == len(target_sequence):
-                return 1.0  # Different answer, but qually correct
-            return 0.5  # Alternative scoring - you're correct, but not optimal
-
-        return 0.0
-
-    def simulate_sequence(self, metadata: dict, sequence: list[str]) -> int:
-        """Simulate button presses to verify solutions"""
+    def simulate_sequence(self, metadata: dict, sequence: Sequence[str], *, strict: bool = False) -> int:
+        """Simulate presses, optionally rejecting unknown or unavailable buttons."""
         state = metadata["initial_value"]
         current_color = metadata["initial_state"]
 
@@ -207,11 +201,9 @@ Buttons:
 
         for btn_char in sequence:
             btn = buttons.get(btn_char.upper())
-            if not btn:
-                continue
-
-            # Check button availability
-            if btn["active_state"] not in [current_color, "any"]:
+            if not btn or btn["active_state"] not in [current_color, "any"]:
+                if strict:
+                    raise ValueError(f"Button {btn_char} unavailable on {current_color}")
                 continue
 
             # Apply operation
