@@ -239,6 +239,44 @@ def test_score_function():
         assert ds.score_answer("x**4", item) == 0.0
 
 
+def test_score_answer_rejects_expand_and_function_calls():
+    """Copying the unexpanded question inside SymPy functions must not receive credit."""
+    ds = create_dataset("polynomial_multiplication", size=50, seed=42)
+
+    for item in ds:
+        poly_str = item["metadata"]["polynomial_expr"]
+        assert ds.score_answer(f"expand({poly_str})", item) == 0.0
+        assert ds.score_answer(f"simplify({poly_str})", item) == 0.0
+        assert ds.score_answer(f"Poly({poly_str}).as_expr()", item) == 0.0
+        assert ds.score_answer(item["answer"], item) == 1.0
+
+
+def test_score_answer_does_not_execute_code(tmp_path):
+    """score_answer must never execute arbitrary Python expressions or hang on huge powers."""
+    marker = tmp_path / "pwned"
+    candidate = f"__import__('pathlib').Path({str(marker)!r}).write_text('x')"
+
+    ds = create_dataset("polynomial_multiplication", size=1, seed=42)
+    entry = ds[0]
+
+    assert ds.score_answer(candidate, entry) == 0.0
+    assert not marker.exists()
+    assert ds.score_answer("9**9**9", entry) == 0.0
+    assert ds.score_answer("((2**20)**20)**20", entry) == 0.0
+
+
+def test_score_answer_accepts_equivalent_expanded_forms():
+    """Valid expanded polynomials in different term orders or formatting must still score 1.0."""
+    ds = create_dataset("polynomial_multiplication", size=10, seed=42)
+
+    for item in ds:
+        target = sp.parse_expr(item["answer"])
+        terms = list(sp.Add.make_args(target))
+        reordered = " + ".join(str(t) for t in reversed(terms))
+        assert ds.score_answer(reordered, item) == 1.0
+        assert ds.score_answer(f"  +{item['answer']}  ", item) == 1.0
+
+
 def test_polynomial_multiplication_curriculum():
     """Test curriculum for polynomial multiplication."""
     curriculum = PolynomialMultiplicationCurriculum()
