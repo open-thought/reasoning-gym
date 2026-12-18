@@ -265,6 +265,23 @@ def test_score_answer_does_not_execute_code(tmp_path):
     assert ds.score_answer("((2**20)**20)**20", entry) == 0.0
 
 
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "((9*x)**1000)**1000",
+        "((999999*x)**1000)**1000",
+        "(((999999*x)**1000)**1000)**1000",
+        "((999999*x)**9)**9",
+        "(x + 1)**9",
+        "x**10000",
+    ],
+)
+def test_score_answer_rejects_powers_of_non_variables(answer):
+    """Nested powers of products must be rejected before SymPy expands their coefficients."""
+    ds = create_dataset("polynomial_multiplication", size=1, seed=42)
+    assert ds.score_answer(answer, ds[0]) == 0.0
+
+
 def test_score_answer_accepts_equivalent_expanded_forms():
     """Valid expanded polynomials in different term orders or formatting must still score 1.0."""
     ds = create_dataset("polynomial_multiplication", size=10, seed=42)

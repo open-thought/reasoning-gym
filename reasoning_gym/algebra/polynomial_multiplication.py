@@ -161,9 +161,26 @@ When performing calculations, please follow these guidelines:
         return polynomial_expr
 
     def _parse_polynomial_answer(self, answer: str, allowed_vars: set[str]) -> sp.Expr:
-        """Safely parse a polynomial expression without executing arbitrary code or SymPy functions."""
+        """Safely parse an expanded polynomial without executing arbitrary code or SymPy functions.
+
+        Only integer literals, the allowed variable names, unary +/-, and binary +, -, * and ** are
+        accepted. The base of ** must be a variable name or a small integer literal, and the exponent a
+        non-negative integer literal no larger than the highest degree a product can have, so an answer
+        cannot make SymPy build huge coefficients through nested powers.
+
+        Args:
+            answer: The polynomial expression to parse.
+            allowed_vars: Variable names that may appear in the expression.
+
+        Returns:
+            The parsed SymPy expression.
+
+        Raises:
+            SyntaxError: If the answer is not a valid Python expression.
+            ValueError: If the answer uses unsupported syntax or an out-of-range power.
+        """
         tree = ast.parse(answer.strip(), mode="eval")
-        max_exp = max(1000, self.config.max_degree * self.config.max_polynomials)
+        max_exp = self.config.max_degree * self.config.max_polynomials
 
         def _eval_node(node: ast.AST) -> sp.Expr:
             if isinstance(node, ast.Expression):
@@ -181,16 +198,22 @@ When performing calculations, please follow these guidelines:
                 raise ValueError("Unsupported unary operator")
             if isinstance(node, ast.BinOp):
                 if isinstance(node.op, ast.Pow):
-                    base = _eval_node(node.left)
                     if not (
                         isinstance(node.right, ast.Constant)
                         and type(node.right.value) is int
                         and 0 <= node.right.value <= max_exp
                     ):
                         raise ValueError("Exponent must be a bounded non-negative integer")
-                    if isinstance(base, sp.Integer) and (node.right.value > 20 or abs(int(base)) > 10**6):
-                        raise ValueError("Integer power too large")
-                    return base ** sp.Integer(node.right.value)
+                    if isinstance(node.left, ast.Name) and node.left.id in allowed_vars:
+                        return sp.Symbol(node.left.id) ** sp.Integer(node.right.value)
+                    if (
+                        isinstance(node.left, ast.Constant)
+                        and type(node.left.value) is int
+                        and abs(node.left.value) <= 10**6
+                        and node.right.value <= 20
+                    ):
+                        return sp.Integer(node.left.value) ** sp.Integer(node.right.value)
+                    raise ValueError("The base of ** must be a variable or a small integer literal")
                 left = _eval_node(node.left)
                 right = _eval_node(node.right)
                 if isinstance(node.op, ast.Add):
