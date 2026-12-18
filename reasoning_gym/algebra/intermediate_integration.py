@@ -163,7 +163,10 @@ Use same variable symbols as given in the question
             transcendental = sympy.exp(x)
         else:
             coefficient = rng.randint(1, 3)
-            transcendental = sympy.Function(func_type)(coefficient * x)
+            if func_type == "sin":
+                transcendental = sympy.sin(coefficient * x)
+            else:
+                transcendental = sympy.cos(coefficient * x)
 
         polynomial = x**poly_degree
         integrand = polynomial * transcendental
@@ -263,7 +266,8 @@ Use same variable symbols as given in the question
                 integrand = sympy.parse_expr(metadata["integrand"], local_dict={var: x})
 
                 # Check mathematical equivalence through simplification
-                if sympy.simplify(derivative - integrand) == 0:
+                # An unevaluated Integral differentiates back to the integrand, so reject it
+                if not user_expr.has(sympy.Integral) and sympy.simplify(derivative - integrand) == 0:
                     reward = 1.0
             except:
                 reward = 0.0
