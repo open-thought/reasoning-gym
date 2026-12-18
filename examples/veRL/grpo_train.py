@@ -159,9 +159,9 @@ class RayPPOTrainerCustom(RayPPOTrainer):
         self.train_dataset = train_dataset
         self.val_dataset = val_dataset
 
-        def make_reward_fn(num_examine: int):
+        def make_reward_fn(num_examine: int, dataset: ReasoningGymDataset):
             def reward_fn(data: DataProto, return_dict: bool = False, **unused_kwargs):
-                tensor = self._score_output(data, num_examine=num_examine)
+                tensor = self._score_output(data, num_examine=num_examine, dataset=dataset)
                 if return_dict:
                     # wrap it so trainer can pull out extras
                     return {"reward_tensor": tensor, "reward_extra_info": {}}
@@ -169,8 +169,8 @@ class RayPPOTrainerCustom(RayPPOTrainer):
 
             return reward_fn
 
-        train_reward_fn = make_reward_fn(num_examine=0)
-        val_reward_fn = make_reward_fn(num_examine=1)
+        train_reward_fn = make_reward_fn(num_examine=0, dataset=train_dataset)
+        val_reward_fn = make_reward_fn(num_examine=1, dataset=val_dataset)
 
         super().__init__(
             config,
@@ -185,7 +185,7 @@ class RayPPOTrainerCustom(RayPPOTrainer):
             train_sampler=None,
         )
 
-    def _score_output(self, data: DataProto, num_examine: int = 0) -> torch.Tensor:
+    def _score_output(self, data: DataProto, dataset: ReasoningGymDataset, num_examine: int = 0) -> torch.Tensor:
         reward_tensor = torch.zeros_like(data.batch["responses"], dtype=torch.float32)
 
         num_printed = 0
@@ -211,6 +211,7 @@ class RayPPOTrainerCustom(RayPPOTrainer):
             score = self._compute_score(
                 solution_str=response_str,
                 index=index,
+                dataset=dataset,
             )
 
             reward_tensor[i, valid_response_length - 1] = score
@@ -221,10 +222,10 @@ class RayPPOTrainerCustom(RayPPOTrainer):
 
         return reward_tensor
 
-    def _compute_score(self, solution_str: str, index: int) -> float:
+    def _compute_score(self, solution_str: str, index: int, dataset: ReasoningGymDataset) -> float:
         found_answer = extract_answer(solution_str, tag_name="answer")
-        entry = self.train_dataset.data[index]
-        reward = self.train_dataset.data.score_answer(found_answer, entry=entry)
+        entry = dataset.data[index]
+        reward = dataset.data.score_answer(found_answer, entry=entry)
         return reward
 
     def _create_dataloader(self, train_dataset, val_dataset, collate_fn=None, sampler=None):
