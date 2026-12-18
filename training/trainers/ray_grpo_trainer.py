@@ -4,6 +4,7 @@
 import gc
 import uuid
 from copy import deepcopy
+from typing import Optional
 
 import numpy as np
 import torch
@@ -65,8 +66,8 @@ class RayGRPOTrainer(RayPPOTrainer):
                         }
                     )
 
-        train_reward_fn = lambda data: self._score_output(data, num_examine=0)
-        val_reward_fn = lambda data: self._score_output(data, num_examine=1)
+        train_reward_fn = lambda data: self._score_output(data, num_examine=0, dataset=self.train_dataset)
+        val_reward_fn = lambda data: self._score_output(data, num_examine=1, dataset=self.val_dataset)
 
         super().__init__(
             config,
@@ -78,7 +79,11 @@ class RayGRPOTrainer(RayPPOTrainer):
             val_reward_fn,
         )
 
-    def _score_output(self, data: DataProto, num_examine: int = 0) -> torch.Tensor:
+    def _score_output(
+        self, data: DataProto, num_examine: int = 0, dataset: Optional[ReasoningGymDataset] = None
+    ) -> torch.Tensor:
+        if dataset is None:
+            dataset = self.train_dataset
         reward_tensor = torch.zeros_like(data.batch["responses"], dtype=torch.float32)
 
         num_printed = 0
@@ -104,6 +109,7 @@ class RayGRPOTrainer(RayPPOTrainer):
             correctness_score = self._compute_correctness_score(
                 solution_str=response_str,
                 index=index,
+                dataset=dataset,
             )
             if self.config.reward.use_accuracy:
                 reward_components = {"correctness": correctness_score}
@@ -137,13 +143,17 @@ class RayGRPOTrainer(RayPPOTrainer):
 
         return reward_tensor
 
-    def _compute_correctness_score(self, solution_str: str, index: int) -> float:
+    def _compute_correctness_score(
+        self, solution_str: str, index: int, dataset: Optional[ReasoningGymDataset] = None
+    ) -> float:
+        if dataset is None:
+            dataset = self.train_dataset
         found_answer = extract_answer(solution_str, tag_name="answer")
-        data = self.train_dataset.data
+        data = dataset.data
 
         entry = data[index]
-        if self.train_dataset.experiment:
-            experiment = self.train_dataset.experiment
+        if dataset.experiment:
+            experiment = dataset.experiment
             return experiment.score_answer_with_id(found_answer, entry["metadata"]["entry_id"])
         else:
             return data.score_answer(found_answer, entry=entry)
