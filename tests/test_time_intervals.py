@@ -1,3 +1,4 @@
+import re
 from datetime import date, datetime
 
 import pytest
@@ -106,6 +107,28 @@ def test_time_intervals_scoring_huge_number():
         assert dataset.score_answer(item["answer"], item) == 1.0
         for answer in ["1" * 1000, "1" * 1000 + ":00", "1" * 400 + " days, 00:00"]:
             assert dataset.score_answer(answer, item) == 0.0
+
+
+def test_weekday_datetime_format_keeps_time_and_offset():
+    """Test that "(Weekday)" removal keeps the time and UTC offset that follow it"""
+    fmt = "%Y-%m-%d (%A) %H:%M:%S %z"
+    config = TimeIntervalsConfig(seed=42, size=300, task_types=["datetime_tz"])
+    dataset = TimeIntervalsDataset(config)
+
+    checked = 0
+    for item in dataset:
+        if item["metadata"]["format"] != fmt:
+            continue
+        start, end = re.findall(r"\d{4}-\d{2}-\d{2} \(\w+\) \d{2}:\d{2}:\d{2} [+-]\d{4}", item["question"])
+        diff = datetime.strptime(end, fmt) - datetime.strptime(start, fmt)
+        hours, rest = divmod(diff.seconds, 3600)
+        minutes, seconds = divmod(rest, 60)
+        expected = f"{diff.days} days, {hours:02d}:{minutes:02d}"
+        if item["metadata"]["expected_format"] == "D days, HH:MM:SS":
+            expected += f":{seconds:02d}"
+        assert item["answer"] == expected
+        checked += 1
+    assert checked > 0
 
 
 def test_oracle_answer():
