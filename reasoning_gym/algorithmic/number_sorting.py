@@ -150,11 +150,10 @@ Please follow the instruction below:
             if not is_correctly_sorted:
                 return 0.0
 
-            # Check if the values are close enough (allowing for small rounding differences)
-            tolerance = 1  # Increased tolerance to handle decimal differences
-            for i in range(len(user_floats)):
-                if abs(user_floats[i] - expected_floats[i]) > tolerance:
-                    return 0.0
+            # The answer lists the input numbers, so each value must match exactly.
+            # Comparing parsed floats still accepts "47.290" or 47.29 for "47.29".
+            if user_floats != expected_floats:
+                return 0.0
 
             return 1.0
         except Exception:
