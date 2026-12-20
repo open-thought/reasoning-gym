@@ -99,6 +99,24 @@ def test_impossible_puzzle():
     assert puzzle["answer"] == "No"
 
 
+def test_impossible_puzzles_have_no_swap_on_shown_board():
+    """An impossible puzzle must have no solution using every knight move between the shown squares"""
+    config = KnightSwapConfig(impossible_ratio=1.0, seed=42, size=10)
+    dataset = KnightSwapDataset(config)
+
+    full_boards = []
+    for puzzle in dataset:
+        metadata = puzzle["metadata"]
+        squares = list(metadata["board"])
+        # rebuilt here on purpose instead of calling generate_board
+        full_board = {a: sorted(b for b in squares if KnightSwapLogic.is_knight_move(a, b)) for a in squares}
+        assert KnightSwapLogic.solve_swap(full_board, metadata["pieces"], metadata["start_turn"]) is None
+        full_boards.append(full_board)
+
+    for puzzle, full_board in zip(dataset, full_boards):
+        assert puzzle["metadata"]["board"] == full_board
+
+
 def test_alternating_turns():
     """Test that solutions follow alternating turns rule"""
     config = KnightSwapConfig(impossible_ratio=0.0, seed=42)
