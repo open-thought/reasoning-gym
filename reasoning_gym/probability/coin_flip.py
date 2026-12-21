@@ -130,6 +130,9 @@ class CoinFlipDataset(ProceduralDataset):
         except (ValueError, ZeroDivisionError, OverflowError):
             return reward
 
+        # Probabilities below tol (e.g. 15 heads in 15 flips = 3.05e-05) would otherwise accept 0 or any other tiny value.
+        # Cap the absolute tolerance at 5% of the oracle so it never exceeds the value being asked for.
+        tol = min(tol, 0.05 * oracle_answer_float)
         if abs(answer_float - oracle_answer_float) <= tol:
             return 1.0
 
