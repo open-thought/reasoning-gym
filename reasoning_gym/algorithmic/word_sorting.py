@@ -138,7 +138,7 @@ class WordSortingDataset(ProceduralDataset):
             1 for i, word in enumerate(parsed_answer) if i < len(oracle_answer) and word == oracle_answer[i]
         )
 
-        partial_score = correct_positions / len(oracle_answer)
+        partial_score = correct_positions / max(len(oracle_answer), len(parsed_answer))
 
         if sorted(parsed_answer) == sorted(oracle_answer):
             partial_score = max(partial_score, 0.2)

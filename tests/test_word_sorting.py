@@ -194,3 +194,15 @@ def test_word_sorting_curriculum():
         curriculum.increment_attr_level("num_words")
     max_level_cfg = curriculum.generate_configuration(base_value)
     assert max_level_cfg.min_words == 5 and max_level_cfg.max_words == 100  # Should be at the highest level
+
+
+def test_extra_words_reduce_partial_credit():
+    dataset = WordSortingDataset(WordSortingConfig(seed=42, size=1))
+    item = dataset[0]
+    answer = item["answer"]
+    words = answer.split(", ")
+    n = len(words)
+
+    assert dataset.score_answer(answer, item) == 1.0
+    assert dataset.score_answer(answer + ", " + words[-1], item) == pytest.approx(n / (n + 1))
+    assert dataset.score_answer(", ".join(words[:-1]), item) == pytest.approx((n - 1) / n)
