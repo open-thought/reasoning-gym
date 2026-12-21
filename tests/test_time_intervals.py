@@ -146,3 +146,14 @@ def test_time_intervals_curriculum():
     partially_decreased_cfg = curriculum.generate_configuration(base_value)
     assert partially_decreased_cfg.max_time_difference_seconds == 60
     assert partially_decreased_cfg.max_date_difference_days == 7
+
+
+def test_time_intervals_keep_milliseconds(monkeypatch):
+    dataset = TimeIntervalsDataset(TimeIntervalsConfig(seed=42, size=1, task_types=["time_ms"]))
+    times = ("10:00:00.000", "10:00:01.001", "%H:%M:%S.%f", "HH:MM:SS.mmm")
+    monkeypatch.setattr(dataset, "_generate_times", lambda rng, task_type: times)
+
+    item = dataset[0]
+    assert item["answer"] == "00:00:01.001"
+    assert dataset.score_answer(item["answer"], item) == 1.0
+    assert dataset.score_answer(item["answer"] + ":20", item) == 0.0
