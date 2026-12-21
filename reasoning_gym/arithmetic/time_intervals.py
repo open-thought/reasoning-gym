@@ -118,7 +118,7 @@ class TimeIntervalsDataset(ProceduralDataset):
             answer = f"{int(total_seconds // 3600):02d}:{int((total_seconds % 3600) // 60):02d}:{int(total_seconds % 60):02d}"
         elif expected_format == "HH:MM:SS.mmm":
             total_seconds = difference.total_seconds()
-            ms = int((total_seconds % 1) * 1000)
+            ms = difference.microseconds // 1000
             answer = f"{int(total_seconds // 3600):02d}:{int((total_seconds % 3600) // 60):02d}:{int(total_seconds % 60):02d}.{ms:03d}"
         elif expected_format == "D days":
             answer = f"{difference.days} days"
@@ -280,6 +280,8 @@ class TimeIntervalsDataset(ProceduralDataset):
                 # Parse times into total seconds for comparison
                 def parse_time(t):
                     parts = t.strip().split(":")
+                    if len(parts) not in (2, 3):
+                        raise ValueError("Expected hours, minutes and optional seconds")
                     seconds = int(parts[0]) * 3600 + int(parts[1]) * 60
                     if len(parts) > 2:
                         if "." in parts[2]:  # Has milliseconds
