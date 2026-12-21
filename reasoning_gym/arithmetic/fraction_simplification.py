@@ -135,7 +135,7 @@ class FractionSimplificationDataset(ProceduralDataset):
     def _extract_fraction(self, answer: Optional[str]):
         try:
             cleaned = answer.strip().strip("$").strip()
-            latex_match = re.match(r"\\(?:frac|dfrac)\s*{\s*(\d+)\s*}\s*{\s*(\d+)\s*}", cleaned, re.IGNORECASE)
+            latex_match = re.fullmatch(r"\\(?:frac|dfrac)\s*{\s*(\d+)\s*}\s*{\s*(\d+)\s*}", cleaned, re.IGNORECASE)
             if latex_match:
                 return int(latex_match.group(1)), int(latex_match.group(2))
             if "/" in cleaned:
