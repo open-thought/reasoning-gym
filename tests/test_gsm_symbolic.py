@@ -101,3 +101,29 @@ def test_gsm_symbolic_score_answer():
         item = dataset[i]
         score = dataset.score_answer(item["answer"], item)
         assert score == 1.0
+
+
+@pytest.mark.parametrize(
+    "answer, expected, score",
+    [
+        ("-1", "-1", 1.0),
+        ("The answer is -2.5.", "-2.5", 1.0),
+        ("1", "-1", 0.01),
+        ("-1", "1", 0.01),
+        ("10-7", "10", 1.0),  # a minus after a number is not a sign
+    ],
+)
+def test_gsm_symbolic_score_answer_sign(answer, expected, score):
+    """The sign of an answer is part of its value"""
+    dataset = GSMSymbolicDataset(GSMSymbolicDatasetConfig(size=1, seed=42))
+    assert dataset.score_answer(answer, {"answer": expected}) == score
+
+
+def test_gsm_symbolic_comet_ages():
+    """The comet question never asks for an age before birth, or gives an age of 100 or more"""
+    generator = GSMSymbolicDataset(GSMSymbolicDatasetConfig(size=1, seed=42)).generators[24]
+    rng = Random(42)
+    for _ in range(1000):
+        variables = generator(rng, 1.0)["metadata"]["variables"]
+        assert variables["first_viewing_age"] > 0
+        assert variables["second_viewing_age"] < 100

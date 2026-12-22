@@ -163,7 +163,7 @@ class GSMSymbolicDataset(ProceduralDataset):
             return reward
         try:
             # Extract number using regex with search
-            match = re.search(r"\b-?\d+(?:\.\d+)?\b", answer)
+            match = re.search(r"-?\b\d+(?:\.\d+)?\b", answer)
             if not match:
                 return reward
 
