@@ -1,4 +1,3 @@
-import random
 from random import Random
 from typing import Any
 
@@ -34,11 +33,12 @@ def sort_integers(lst, order="ascending"):
         raise ValueError("Invalid order. Use 'ascending' or 'descending'.")
 
 
-def create_random_odd_numbers(count, start, end):
+def create_random_odd_numbers(rng: Random, count, start, end):
     """
     Generates a list of random odd numbers.
 
     Parameters:
+        rng (Random): The random number generator to draw from.
         count (int): The number of odd numbers to generate.
         start (int): The lower bound of the range (inclusive).
         end (int): The upper bound of the range (inclusive).
@@ -48,17 +48,28 @@ def create_random_odd_numbers(count, start, end):
     """
     odd_numbers = []
     while len(odd_numbers) < count:
-        num = random.randint(start, end)  # Generate a random number
+        num = rng.randint(start, end)  # Generate a random number
         if num % 2 != 0:  # Check if the number is odd
             odd_numbers.append(num)
     return odd_numbers
 
 
+def create_balanced_flags(rng: Random):
+    """
+    Generates one boolean per pair, both values at least twice, in random order.
+
+    The last pair becomes the question, so a fixed order would give every question the same answer.
+    """
+    flags = [i % 2 == 0 for i in range(NUM_OF_PAIRS_GENERATED)]
+    rng.shuffle(flags)
+    return flags
+
+
 def create_numbers_divisible_by_five_or_ten(rng: Random):
     result = []
-    for i in range(NUM_OF_PAIRS_GENERATED):
-        if i % 2 == 0:
-            num = create_random_odd_numbers(1, 1, 1000)[0] * 5  # Random multiple of 5
+    for is_odd_multiple in create_balanced_flags(rng):
+        if is_odd_multiple:
+            num = create_random_odd_numbers(rng, 1, 1, 1000)[0] * 5  # Random multiple of 5
         else:
             num = rng.randint(1, 100) * 10  # Random multiple of 10
         result.append(num)
@@ -291,9 +302,9 @@ def generate_12(rng: Random) -> dict[str, Any]:
 def generate_13(rng: Random) -> dict[str, Any]:
     """Generate input and output pairs where output is [1] if list of input elements is in ascending order, [0] in descending order"""
     pairs = {}
-    for i in range(NUM_OF_PAIRS_GENERATED):
+    for is_ascending in create_balanced_flags(rng):
         input = create_random_list(rng)
-        if i % 2 == 0:
+        if is_ascending:
             input = sort_integers(input, order="ascending")
             output = [1]
         else:
