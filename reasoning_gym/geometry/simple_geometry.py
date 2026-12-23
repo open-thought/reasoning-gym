@@ -38,8 +38,8 @@ class SimpleGeometryDataset(ProceduralDataset):
     """
     A dataset for simple polygon angle-finding tasks.
     We randomly choose the number of sides N within [min_sides, max_sides].
-    We then generate (N-1) random angles (in degrees), ensuring their sum is
-    strictly less than the total sum for an (N)-sided convex polygon (which is 180*(N-2)).
+    We draw the missing angle of the (N)-sided convex polygon (angle sum 180*(N-2))
+    in [1, 179] and then (N-1) random angles (in degrees) that add up to the rest.
     The question asks for the missing angle; the answer is computed by subtracting the
     sum of known angles from 180*(N-2).
     """
@@ -86,7 +86,7 @@ class SimpleGeometryDataset(ProceduralDataset):
         # Total interior angle sum for a convex n_sides-gon
         total_sum = 180 * (n_sides - 2)
 
-        # Generate (n_sides - 1) random angles, ensuring their sum < total_sum
+        # Generate (n_sides - 1) random angles that leave a convex last angle
         known_angles = self._generate_valid_angles(rng, n_sides, total_sum)
 
         # Missing angle
@@ -128,26 +128,29 @@ class SimpleGeometryDataset(ProceduralDataset):
     def _generate_valid_angles(self, rng: random.Random, n_sides: int, total_sum: int):
         """
         Generate (n_sides - 1) random angles in [min_angle, max_angle],
-        ensuring the sum is strictly less than total_sum to keep a valid missing angle.
-        We keep retrying until we find a valid set or reach a max attempt limit.
+        such that the missing angle lies in [1, 179], as a convex polygon requires.
+        The missing angle is drawn first, uniformly from its feasible range,
+        so that the answer stays varied for polygons with many sides.
         """
-        max_attempts = 100
-        for _ in range(max_attempts):
-            angles = []
-            # We choose angles one by one
-            for _ in range(n_sides - 1):
-                angle = rng.randint(self.config.min_angle, self.config.max_angle)
-                angles.append(float(angle))
+        min_angle, max_angle = self.config.min_angle, self.config.max_angle
+        low = max(1, total_sum - (n_sides - 1) * max_angle)
+        high = min(179, total_sum - (n_sides - 1) * min_angle)
+        if low > high:
+            raise ValueError(f"Could not generate valid angles for an {n_sides}-gon with total sum {total_sum}.")
 
-            # Check if the sum is strictly less than total_sum
-            if sum(angles) < total_sum:
-                return angles
+        remaining_sum = total_sum - rng.randint(low, high)
+        angles = []
+        for angles_after in range(n_sides - 2, -1, -1):
+            angle = rng.randint(
+                max(min_angle, remaining_sum - angles_after * max_angle),
+                min(max_angle, remaining_sum - angles_after * min_angle),
+            )
+            angles.append(float(angle))
+            remaining_sum -= angle
 
-        # If we fail after max_attempts, raise an error
-        raise ValueError(
-            f"Could not generate valid angles for an {n_sides}-gon "
-            f"with total sum {total_sum} within {max_attempts} attempts."
-        )
+        # The last draws have the narrowest range, so their position must not be fixed
+        rng.shuffle(angles)
+        return angles
 
 
 class SimpleGeometryCurriculum(BaseCurriculum):
