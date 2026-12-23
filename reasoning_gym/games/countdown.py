@@ -35,6 +35,16 @@ def _extract_ints(expr_str: str) -> list[int]:
     return [int(m) for m in _num_re.findall(expr_str)]
 
 
+def _is_plain_arithmetic(expr_str: str) -> bool:
+    """
+    True if the text holds only whole numbers, brackets and the operators + - * /.
+    parse_expr accepts more than that: "139e0", "1.5" and "0x8b" are numbers _extract_ints misses or
+    misreads, "//" and "**" are extra operators, and nested powers can hang the scorer.
+    """
+    compact = "".join(expr_str.split())
+    return re.fullmatch(r"[0-9+\-*/()]+", compact) is not None and "**" not in compact and "//" not in compact
+
+
 @dataclass
 class CountdownConfig:
     """Configuration for Countdown Number Game task generation"""
@@ -215,6 +225,9 @@ class CountdownDataset(ProceduralDataset):
         reward = 0.01  # Default reward
 
         if answer is None or not answer.strip():
+            return reward
+
+        if not _is_plain_arithmetic(answer):
             return reward
 
         try:
