@@ -138,6 +138,16 @@ def test_pool_matrix_answer():
     assert np.allclose(dataset._average_pool(matrix, 2), np.array([[3.5, 5.5], [11.5, 13.5]]))
 
 
+def test_pool_matrix_leftover_regions():
+    """Leftover rows and columns are pooled, and the question says so"""
+    config = PoolMatrixConfig(min_rows=7, max_rows=7, min_cols=7, max_cols=7, min_pool_size=3, size=10, seed=42)
+    dataset = PoolMatrixDataset(config)
+
+    for item in dataset:
+        assert "leftover rows and columns" in item["question"]
+        assert np.array(item["metadata"]["solution"]).shape == (3, 3)
+
+
 def test_pool_matrix_score_answer():
     config = PoolMatrixConfig(seed=42, size=100)
     dataset = PoolMatrixDataset(config)
