@@ -102,7 +102,7 @@ class PoolMatrixDataset(ProceduralDataset):
         np.random.seed(self.seed + idx)
 
         rows = rng.randint(self.config.min_rows, self.config.max_rows)
-        cols = rng.randint(self.config.min_rows, self.config.max_cols)
+        cols = rng.randint(self.config.min_cols, self.config.max_cols)
         matrix = np.random.randint(0, 10, (rows, cols))
         matrix_str = self._matrix_to_str(matrix)
 
