@@ -1,6 +1,6 @@
 import ast
 from dataclasses import dataclass
-from decimal import ROUND_HALF_UP, Decimal, getcontext
+from decimal import ROUND_HALF_UP, Decimal, localcontext
 from random import Random
 from typing import Any, Optional
 
@@ -168,19 +168,20 @@ class DecimalArithmeticDataset(ProceduralDataset):
         """
         # Create a deterministic RNG from base seed and index.
         rng: Random = Random(self.seed + idx if self.seed is not None else None)
-        getcontext().prec = self.config.precision
+        with localcontext() as ctx:
+            ctx.prec = self.config.precision
 
-        terms = rng.randint(self.config.min_terms, self.config.max_terms)
+            terms = rng.randint(self.config.min_terms, self.config.max_terms)
 
-        problem_str, decimal_places = generate_arithmetic_problem(
-            rng,
-            self.config.min_num_decimal_places,
-            self.config.max_num_decimal_places,
-            terms=terms,
-        )
-        # Remove the trailing " = ?" to obtain the pure arithmetic expression.
-        expr: str = problem_str.replace(" = ?", "").strip()
-        answer: Decimal = evaluate_expression(expr)
+            problem_str, decimal_places = generate_arithmetic_problem(
+                rng,
+                self.config.min_num_decimal_places,
+                self.config.max_num_decimal_places,
+                terms=terms,
+            )
+            # Remove the trailing " = ?" to obtain the pure arithmetic expression.
+            expr: str = problem_str.replace(" = ?", "").strip()
+            answer: Decimal = evaluate_expression(expr)
 
         problem_str = (
             f"Please solve this problem to a maximum of {str(self.config.precision)} significant digits, rounding up from the half. Only reply with the final value.\n"
