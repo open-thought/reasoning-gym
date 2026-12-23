@@ -1,5 +1,6 @@
 """Tests for Mahjong Puzzle questions generation"""
 
+import re
 import string
 
 import pytest
@@ -116,3 +117,29 @@ def test_mahjong_puzzle_curriculum():
     curriculum.increment_attr_level("num_rounds")
     increased_cfg = curriculum.generate_configuration(base_value)
     assert increased_cfg.min_num_rounds == 10 and increased_cfg.max_num_rounds == 100
+
+
+def test_mahjong_puzzle_chi_with_duplicate_card():
+    dataset = MahjongPuzzleDataset(MahjongPuzzleConfig(seed=42))
+    assert dataset._check_chi("ABBGIKMOQSUWY", new_card="C") == True  # A, B, C
+
+
+def test_mahjong_puzzle_results_follow_the_rules():
+    """Replay each round from the cards in the question and apply the rules of the question"""
+    dataset = MahjongPuzzleDataset(MahjongPuzzleConfig(seed=0, size=100))
+
+    for item in dataset:
+        hand = list(re.search(r"initial cards ([A-Z]+)", item["question"]).group(1))
+        operations = re.findall(r"Add an? ([A-Z]) card and remove an? ([A-Z]) card", item["question"])
+        for (add, remove), round_ in zip(operations, item["metadata"]["rounds"], strict=True):
+            neighbors = [(-2, -1), (-1, 1), (1, 2)]
+            if hand.count(add) >= 2:
+                expected = "Peng"
+            elif any(chr(ord(add) + a) in hand and chr(ord(add) + b) in hand for a, b in neighbors):
+                expected = "Chi"
+            else:
+                expected = "Pass"
+            assert round_["result"] == expected
+            hand.remove(remove)
+            hand.append(add)
+        assert item["answer"] == expected
