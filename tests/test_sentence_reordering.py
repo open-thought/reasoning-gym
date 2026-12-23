@@ -74,3 +74,13 @@ def test_sentence_reordering_curriculum():
     curriculum.decrement_attr_level("words_in_sentence")
     partially_decreased_cfg = curriculum.generate_configuration(base_value)
     assert partially_decreased_cfg.min_words_in_sentence == 5 and partially_decreased_cfg.max_words_in_sentence == 20
+
+
+def test_answer_is_source_sentence():
+    dataset = SentenceReorderingDataset(SentenceReorderingConfig(seed=0, size=200))
+    sentences = {" ".join(sentence.split()) for sentence in dataset.sentences}
+
+    for item in dataset:
+        question = item["question"].split("following sentence: ", 1)[1]
+        assert item["answer"] in sentences
+        assert sorted(item["answer"].split()) == sorted(question.split())
