@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 import pytest
 
 from reasoning_gym.cognition.number_sequences import (
@@ -114,3 +116,19 @@ def test_number_sequence_curriculum():
     curriculum.decrement_attr_level("max_complexity")
     decreased_cfg = curriculum.generate_configuration(base_value)
     assert decreased_cfg.max_complexity == 3
+
+
+def test_sequence_generation_stops_at_oversized_terms():
+    """Test that terms are not computed from a term that already rules the sequence out"""
+    original_apply = PatternRule.apply
+
+    def checked_apply(self, sequence, position):
+        assert abs(sequence[position]) <= 1000
+        return original_apply(self, sequence, position)
+
+    # The second rule drawn for item 121 squares three times per term, which used to take about 30 seconds of CPU time
+    dataset = NumberSequenceDataset(NumberSequenceConfig(seed=42, size=500))
+    with patch.object(PatternRule, "apply", checked_apply):
+        item = dataset[121]
+
+    assert dataset.score_answer(item["answer"], item) == 1.0
