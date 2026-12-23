@@ -114,6 +114,38 @@ def test_edge_cases_2():
     assert dataset.score_answer(answer=answer, entry=item) != 1.0
 
 
+@pytest.mark.parametrize(
+    "answer, numbers, target",
+    [
+        ("139e0 + 0e0*(36 + 29)", [36, 29], 139),  # target written as a float the number check can't see
+        ("0x3 + 0e0*(1 + 5 + 2)", [1, 5, 2], 3),  # the same in hex
+        ("1.5*2", [1, 5, 2], 3),  # "1.5" read as the numbers 1 and 5
+        ("2**3", [2, 3], 8),  # not one of the allowed operators
+        ("7//2", [7, 2], 3),
+        ("2* *3", [2, 3], 8),  # parse_expr joins the two stars
+        ("9**9**9**9", [9, 9, 9, 9], 100),  # would never finish evaluating
+    ],
+)
+def test_answer_outside_plain_arithmetic(answer, numbers, target):
+    dataset = CountdownDataset(CountdownConfig(size=10, seed=42))
+    item = {"metadata": {"numbers": numbers, "target": target}}
+    assert dataset.score_answer(answer=answer, entry=item) == 0.01
+
+
+@pytest.mark.parametrize(
+    "answer, numbers, target",
+    [
+        ("(1 + 5)*2", [1, 5, 2], 12),
+        ("-(2 - 5)", [2, 5], 3),
+        (" 7/2*4 ", [7, 2, 4], 14),
+    ],
+)
+def test_answer_in_plain_arithmetic(answer, numbers, target):
+    dataset = CountdownDataset(CountdownConfig(size=10, seed=42))
+    item = {"metadata": {"numbers": numbers, "target": target}}
+    assert dataset.score_answer(answer=answer, entry=item) == 1.0
+
+
 def test_countdown_more_numbers():
     """Test when min_numbers exceed 10"""
     dataset = CountdownDataset(
