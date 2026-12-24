@@ -60,15 +60,15 @@ class RansomNoteDataset(ProceduralDataset):
 
     def _get_inputs(self, rng: Random, note_length: int, magazine_length: int, solvable: bool) -> tuple[str, str]:
         """Generate random ransom note and magazine"""
-        ransom_note = [rng.choice(list(self.letters)) for _ in range(note_length)]
+        ransom_note = [rng.choice(sorted(self.letters)) for _ in range(note_length)]
         magazine = ransom_note.copy()
         if solvable:
-            magazine.extend([rng.choice(list(self.letters)) for _ in range(magazine_length - note_length)])
+            magazine.extend([rng.choice(sorted(self.letters)) for _ in range(magazine_length - note_length)])
         else:
             remove_letter = rng.choice(magazine)
             magazine.remove(remove_letter)
             magazine.extend(
-                [rng.choice(list(self.letters - {remove_letter})) for _ in range(magazine_length - note_length + 1)]
+                [rng.choice(sorted(self.letters - {remove_letter})) for _ in range(magazine_length - note_length + 1)]
             )
         rng.shuffle(ransom_note)
         rng.shuffle(magazine)
