@@ -134,7 +134,8 @@ When performing calculations, please follow these guidelines:
             sym = sp.symbols(self.config.variables)
         else:
             sym = [sp.symbols(rng.choice(self.config.variables))]
-        monomials = list(itermonomials(sym, self.config.max_degree, self.config.min_degree))
+        # itermonomials yields set order, which changes with PYTHONHASHSEED
+        monomials = sorted(itermonomials(sym, self.config.max_degree, self.config.min_degree), key=sp.default_sort_key)
         return monomials
 
     def _generate_polynomial(self, rng: random.Random, monomials: Optional[list]):

@@ -76,10 +76,10 @@ class IsomorphicStringsDataset(ProceduralDataset):
 
         # Generate a valid isomorphic pair first (leave one character for potential conflict)
         for _ in range(string_length - 1):
-            char_s = rng.choice(list(self.letters))
+            char_s = rng.choice(sorted(self.letters))
             if char_s not in mapping:
                 # Choose a random character that is not already mapped
-                char_t = rng.choice(list(self.letters - set(mapping.values())))
+                char_t = rng.choice(sorted(self.letters - set(mapping.values())))
                 mapping[char_s] = char_t
             else:
                 # Use the existing mapping
@@ -90,7 +90,7 @@ class IsomorphicStringsDataset(ProceduralDataset):
         if not solvable:
             # Solution should be unsolvable, create conflict
             letter = rng.choice(list(mapping.keys()))
-            conflict = rng.choice(list(self.letters - {mapping[letter]}))
+            conflict = rng.choice(sorted(self.letters - {mapping[letter]}))
             insert_idx = rng.randint(0, len(s))
             s.insert(insert_idx, letter)
             t.insert(insert_idx, conflict)
