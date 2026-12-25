@@ -2,6 +2,7 @@
 Survo dataset, adapted for Reasoning Gym from SynthRL: https://github.com/MiniMax-AI/SynLogic/tree/main/games/tasks/survo
 """
 
+from collections import Counter
 from dataclasses import dataclass
 from random import Random
 from typing import Any, Optional
@@ -135,19 +136,29 @@ class SurvoDataset(ProceduralDataset):
 
         board_size = entry["metadata"]["board_size"]
         grid = self._parse_grid(answer)
-        true_grid = entry["metadata"]["solution"]
+        puzzle = entry["metadata"]["puzzle"]
 
         if len(grid) != board_size or any(len(row) != board_size for row in grid):
             return 0.0
 
-        for i in range(board_size):
-            for j in range(board_size):
-                if grid[i][j] != true_grid[i][j]:
+        # The generated solution need not be unique. Check the puzzle constraints.
+        filled = []
+        for i, row in enumerate(grid):
+            for j, value in enumerate(row):
+                if puzzle[i][j] == 0:
+                    filled.append(value)
+                elif value != puzzle[i][j]:
                     return 0.0
 
+        if Counter(filled) != Counter(entry["metadata"]["candidate_numbers"]):
+            return 0.0
+        if any(sum(row[:-1]) != row[-1] for row in grid):
+            return 0.0
+        if any(sum(col[:-1]) != col[-1] for col in zip(*grid)):
+            return 0.0
         return 1.0
 
-    def _parse_grid(self, answer: str) -> list[list[str]]:
+    def _parse_grid(self, answer: str) -> list[list[int]]:
         grid = []
         for line in answer.strip().split("\n"):
             row = []
