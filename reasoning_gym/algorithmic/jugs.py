@@ -184,12 +184,12 @@ def verify_solution(puzzle, moves):
     return (any(w == target for w in state), states)
 
 
-def generate_jug_solution(jug_capacities: tuple[int, int, int], target: int) -> list[str]:
-    """Solves the jug puzzle and returns a sequence of formatted steps."""
-    capacities = list(jug_capacities)
-    initial_state = (0, 0, 0)
+def generate_jug_solution(jug_capacities: list[int], target: int) -> list[str]:
+    """Solves the jug puzzle and returns a shortest sequence of formatted steps."""
+    n = len(jug_capacities)
+    initial_state = (0,) * n
     queue = deque([(initial_state, [])])
-    visited = set()
+    visited = {initial_state}
 
     while queue:
         (state, path) = queue.popleft()
@@ -197,29 +197,31 @@ def generate_jug_solution(jug_capacities: tuple[int, int, int], target: int) -> 
         if target in state:
             return path  # Solution found
 
-        if state in visited:
-            continue
-        visited.add(state)
-
-        for i in range(3):  # Iterate over each jug
+        next_states = []
+        for i in range(n):  # Iterate over each jug
             # Fill jug i
             new_state = list(state)
-            new_state[i] = capacities[i]
-            queue.append((tuple(new_state), path + [f"fill {chr(65 + i)}"]))
+            new_state[i] = jug_capacities[i]
+            next_states.append((tuple(new_state), f"fill {chr(65 + i)}"))
 
             # Empty jug i
             new_state = list(state)
             new_state[i] = 0
-            queue.append((tuple(new_state), path + [f"empty {chr(65 + i)}"]))
+            next_states.append((tuple(new_state), f"empty {chr(65 + i)}"))
 
             # Pour from jug i to jug j
-            for j in range(3):
+            for j in range(n):
                 if i != j:
                     new_state = list(state)
-                    pour_amount = min(state[i], capacities[j] - state[j])
+                    pour_amount = min(state[i], jug_capacities[j] - state[j])
                     new_state[i] -= pour_amount
                     new_state[j] += pour_amount
-                    queue.append((tuple(new_state), path + [f"pour {chr(65 + i)}->{chr(65 + j)}"]))
+                    next_states.append((tuple(new_state), f"pour {chr(65 + i)}->{chr(65 + j)}"))
+
+        for new_state, move in next_states:
+            if new_state not in visited:
+                visited.add(new_state)
+                queue.append((new_state, path + [move]))
 
     return ["No solution"]  # No valid solution found
 
