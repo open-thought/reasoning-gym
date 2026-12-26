@@ -217,7 +217,8 @@ class ArcAgiDataset(ProceduralDataset):
         if answer is not None:
             try:
                 answer_board = parse_board(answer, self.board_format_opts)
-                if answer_board == metadata["output"]:
+                # JSON turns the stored tuples into lists
+                if answer_board == tuple(tuple(row) for row in metadata["output"]):
                     reward = 1.0
                 else:
                     reward = 0.05

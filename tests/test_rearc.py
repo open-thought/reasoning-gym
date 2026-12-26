@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from reasoning_gym.arc.board_format import format_board
@@ -55,6 +57,9 @@ def test_rearc_solution_validation():
         # Test correct solution
         correct = format_board(item["metadata"]["output"], dataset.board_format_opts)
         assert dataset.score_answer(correct, entry=item) == 1.0
+
+        # Test correct solution after the entry was saved as JSON
+        assert dataset.score_answer(correct, entry=json.loads(json.dumps(item))) == 1.0
 
         # Test invalid format
         invalid_grid = """
