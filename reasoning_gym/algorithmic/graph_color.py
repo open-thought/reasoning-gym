@@ -72,6 +72,9 @@ def verify_graph_coloring_solution(puzzle, coloring):
     edges = puzzle["edges"]
     allowed_colors = set(puzzle["color_options"])
 
+    if not isinstance(coloring, dict) or len(coloring) != len(vertices):
+        return False, "Expected a map with one entry per vertex."
+
     # Helper function to get a vertex's color regardless of key type.
     def get_color(vertex):
         # If the key matches as-is, return it.
@@ -104,7 +107,8 @@ def verify_graph_coloring_solution(puzzle, coloring):
             color = get_color(vertex)
         except KeyError as e:
             return False, str(e)
-        if color not in allowed_colors:
+        # JSON true compares equal to the integer color 1 in Python.
+        if isinstance(color, bool) or color not in allowed_colors:
             return False, f"Vertex {vertex} uses an invalid color: {color}."
 
     # Ensure that adjacent vertices do not share the same color.
