@@ -70,6 +70,24 @@ def test_group_anagrams_dataset_items():
         assert all(len(group) <= 3 for group in solution)
 
 
+def test_group_anagrams_curriculum_does_not_leak_groups():
+    """At the first curriculum level, adjacent word pairs must not reveal every answer."""
+    curriculum = GroupAnagramsCurriculum()
+    config = curriculum.generate_configuration({"size": 20, "seed": 42})
+    dataset = GroupAnagramsDataset(config)
+
+    shortcut_scores = []
+    for item in dataset:
+        words = json.loads(item["question"].splitlines()[-1])
+        assert words == item["metadata"]["words"]
+        # This solver never compares letters; it only groups consecutive pairs.
+        adjacent_pairs = [words[i : i + 2] for i in range(0, len(words), 2)]
+        shortcut_scores.append(dataset.score_answer(json.dumps(adjacent_pairs), item))
+        assert dataset.score_answer(item["answer"], item) == 1.0
+
+    assert any(score < 1.0 for score in shortcut_scores)
+
+
 def test_group_anagrams_dataset_iteration():
     """Test that iteration respects dataset size"""
     config = GroupAnagramsConfig(size=5, seed=42)

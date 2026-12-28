@@ -62,6 +62,8 @@ class GroupAnagramsDataset(ProceduralDataset):
             num_words = min(len(sample), rng.randint(self.config.min_words_per_group, self.config.max_words_per_group))
             anagrams = rng.sample(sample, num_words)
             words.extend(anagrams)
+        # Interleave the sampled groups so input positions do not reveal the answer.
+        rng.shuffle(words)
         return words
 
     def _sort_nested_list(self, lst: list[list[str]]) -> list[list[str]]:
