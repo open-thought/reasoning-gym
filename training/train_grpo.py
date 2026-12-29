@@ -33,7 +33,11 @@ def prepare_datasets(config, tokenizer) -> tuple[ReasoningGymDataset, ReasoningG
         train_data_source = CurriculumExperiment(
             name=config.trainer.experiment_name, config=curriculum_config, size=dataset_size, seed=1
         )
-        val_data_source = CompositeDataset(config=replace(train_data_source.composite.config, seed=2))
+        # Validation must use a separate range now that curriculum children inherit the seed.
+        train_config = train_data_source.composite.config
+        val_data_source = CompositeDataset(
+            config=replace(train_config, seed=train_data_source.composite.seed + dataset_size)
+        )
     else:
         dataset_specs = [
             DatasetSpec(
