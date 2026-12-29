@@ -73,6 +73,20 @@ def test_isomorphic_strings_dataset_items():
         assert solution == solvable
 
 
+@pytest.mark.parametrize("length", [2, 10, 50])
+@pytest.mark.parametrize("solvable", [False, True])
+def test_requested_length_does_not_reveal_label(length, solvable):
+    config = IsomorphicStringsConfig(
+        min_string_length=length, max_string_length=length, p_solvable=float(solvable), seed=42, size=32
+    )
+    for item in IsomorphicStringsDataset(config):
+        s, t = item["question"].splitlines()[-1].split()
+        assert len(s) == len(t) == length == item["metadata"]["string_length"]
+        assert item["answer"] == str(solvable)
+        same_pattern = [s.index(c) for c in s] == [t.index(c) for c in t]
+        assert same_pattern is solvable
+
+
 def test_isomorphic_strings_dataset_iteration():
     """Test that iteration respects dataset size"""
     config = IsomorphicStringsConfig(size=5, seed=42)
