@@ -44,7 +44,10 @@ def prepare_datasets(config, tokenizer) -> tuple[ReasoningGymDataset, ReasoningG
             for name, ds in config.reasoning_gym.datasets.items()
         ]
         train_data_source = reasoning_gym.create_dataset("composite", seed=1, size=dataset_size, datasets=dataset_specs)
-        val_data_source = reasoning_gym.create_dataset("composite", seed=2, size=dataset_size, datasets=dataset_specs)
+        # Each item uses seed + index. Start validation after the training seed range.
+        val_data_source = reasoning_gym.create_dataset(
+            "composite", seed=train_data_source.seed + dataset_size, size=dataset_size, datasets=dataset_specs
+        )
     train_dataset = make_dataset(
         tokenizer, train_data_source, developer_prompt, max_prompt_length=config.data.max_prompt_length
     )
