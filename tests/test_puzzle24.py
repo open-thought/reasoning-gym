@@ -112,6 +112,27 @@ def test_puzzle24_score_answer_exact_value():
     assert dataset.score_answer("__import__('os')", entry) == 0.01
 
 
+@pytest.mark.parametrize(
+    "numbers, answer",
+    [
+        ([2, 3, 4, 6], "2//3 + 4*6"),
+        ([2, 3, 4, 6], "2/ /3 + 4*6"),
+        ([2, 3, 4, 6], "2/\n/3 + 4*6"),
+        ([2, 3, 4, 4], "2**3 + 4*4"),
+        ([2, 3, 4, 4], "2* *3 + 4*4"),
+    ],
+)
+def test_puzzle24_score_answer_rejects_other_operators(numbers, answer):
+    dataset = Puzzle24Dataset(Puzzle24Config(seed=42))
+    assert dataset.score_answer(answer, {"metadata": {"numbers": numbers}}) == 0.01
+
+
+@pytest.mark.parametrize("answer", ["8/(3-8/3)", "8 / (3 - 8 / 3)", " 8/ ( 3-8 /3 ) "])
+def test_puzzle24_score_answer_allows_spaces(answer):
+    dataset = Puzzle24Dataset(Puzzle24Config(seed=42))
+    assert dataset.score_answer(answer, {"metadata": {"numbers": [3, 3, 8, 8]}}) == 1.0
+
+
 def test_puzzle24_iteration():
     """Test that iteration respects dataset size"""
     config = Puzzle24Config(size=5, seed=42)  # Small size for testing

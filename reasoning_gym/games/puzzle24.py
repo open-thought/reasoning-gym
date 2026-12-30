@@ -117,7 +117,11 @@ class Puzzle24Dataset(ProceduralDataset):
             try:
                 answer = answer.strip()
                 # Only plain arithmetic reaches parse_expr, which evals its input.
-                if not re.fullmatch(r"[\d\s()+\-*/]+", answer) or "**" in answer:
+                if not re.fullmatch(r"[\d\s()+\-*/]+", answer):
+                    return reward
+                # sympy joins split operators, so "* *" is a power and "/ /" a floor division.
+                compact = "".join(answer.split())
+                if "**" in compact or "//" in compact:
                     return reward
                 used_numbers = sorted(int(num) for num in re.findall(r"\d+", answer))
                 if used_numbers != sorted(entry["metadata"]["numbers"]):
