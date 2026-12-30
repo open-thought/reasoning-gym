@@ -125,8 +125,8 @@ class LetterJumbleDataset(ProceduralDataset):
         expected_words = expected_answer.split()
         model_words = model_answer.split()
 
-        # Each word in the expected answer is worth an equal fraction of 1.0
-        total_words = len(expected_words)
+        # Count both missing and extra words as unmatched positions.
+        total_words = max(len(expected_words), len(model_words))
         score_per_word = 1.0 / total_words if total_words > 0 else 0
 
         # Calculate scores word by word

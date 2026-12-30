@@ -157,3 +157,15 @@ def test_letter_jumble_curriculum():
     assert partially_decreased_cfg.min_word_len == 5 and partially_decreased_cfg.max_word_len == 15
     assert partially_decreased_cfg.min_words == 5 and partially_decreased_cfg.max_words == 10
     assert partially_decreased_cfg.min_corruption_level == 0.1 and partially_decreased_cfg.max_corruption_level == 0.6
+
+
+def test_extra_words_reduce_partial_credit():
+    dataset = LetterJumbleDataset(LetterJumbleConfig(seed=42, size=1))
+    item = dataset[0]
+    answer = item["answer"]
+    words = answer.split(" ")
+    n = len(words)
+
+    assert dataset.score_answer(answer, item) == 1.0
+    assert dataset.score_answer(answer + " " + words[-1], item) == pytest.approx(n / (n + 1))
+    assert dataset.score_answer(" ".join(words[:-1]), item) == pytest.approx((n - 1) / n)
