@@ -245,25 +245,9 @@ class KnightSwapDataset(ProceduralDataset):
                     for pos in black_positions:
                         pieces[pos] = "B"
 
-                    # For impossible puzzles, try a simpler approach: just remove some key connections
-                    board_copy = {k: list(v) for k, v in board.items()}  # Make a copy of the board
-                    if make_impossible:
-                        # Remove critical edges that would make the puzzle impossible
-                        critical_edges = []
-                        for w_pos in white_positions:
-                            for b_pos in black_positions:
-                                if b_pos in board_copy[w_pos]:
-                                    critical_edges.append((w_pos, b_pos))
-
-                        if critical_edges:  # Only proceed if we found critical edges
-                            # Remove a random critical edge
-                            w_pos, b_pos = rng.choice(critical_edges)
-                            board_copy[w_pos].remove(b_pos)
-                            board_copy[b_pos].remove(w_pos)
-
                     # Try both starting turns
                     for start_turn in ["w", "B"]:
-                        solution = self.game_logic.solve_swap(board_copy, pieces, start_turn)
+                        solution = self.game_logic.solve_swap(board, pieces, start_turn)
 
                         # Accept solutions with more flexible length requirements
                         if (make_impossible and solution is None) or (
@@ -271,7 +255,7 @@ class KnightSwapDataset(ProceduralDataset):
                             and solution is not None
                             and self.config.min_steps <= len(solution) <= self.config.max_steps
                         ):
-                            board_str = self._format_board(board_copy, pieces)
+                            board_str = self._format_board(board, pieces)
                             solution_str = self._format_moves(solution) if solution else "No"
 
                             # Generate board states for solvable puzzles
@@ -291,7 +275,7 @@ class KnightSwapDataset(ProceduralDataset):
                                 "metadata": {
                                     "source_dataset": DATASET_NAME,
                                     "source_index": idx,
-                                    "board": board_copy,
+                                    "board": board,
                                     "pieces": pieces,
                                     "start_turn": start_turn,
                                     "solution": solution,
