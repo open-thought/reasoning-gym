@@ -151,3 +151,26 @@ def test_survo_curriculum():
     cfg_max: SurvoConfig = cur.generate_configuration(base_val, context=ctx)
     assert cfg_max.min_board_size == cfg_max.max_board_size == 7
     assert cfg_max.min_empty == cfg_max.max_empty == 25
+
+
+def test_survo_scores_alternative_completions():
+    """A swap in the empty rectangle can preserve every row and column sum."""
+    ds = SurvoDataset(SurvoConfig(seed=42))
+    entry = {
+        "metadata": {
+            "board_size": 4,
+            "puzzle": [[0, 0, 3, 9], [0, 0, 4, 10], [5, 6, 7, 18], [11, 12, 14, 37]],
+            "candidate_numbers": [2, 4, 4, 2],
+            "solution": [[2, 4, 3, 9], [4, 2, 4, 10], [5, 6, 7, 18], [11, 12, 14, 37]],
+        }
+    }
+    alternative = "4 2 3 9\n2 4 4 10\n5 6 7 18\n11 12 14 37"
+    assert ds.score_answer(alternative, entry) == 1.0
+
+    # Correct sums, but a different multiset of candidates.
+    assert ds.score_answer("3 3 3 9\n3 3 4 10\n5 6 7 18\n11 12 14 37", entry) == 0.0
+    # Correct candidates, but only the row or column sums match.
+    assert ds.score_answer("4 2 3 9\n4 2 4 10\n5 6 7 18\n11 12 14 37", entry) == 0.0
+    assert ds.score_answer("4 4 3 9\n2 2 4 10\n5 6 7 18\n11 12 14 37", entry) == 0.0
+    # Correct candidates and sums, but changed clues.
+    assert ds.score_answer("4 2 4 10\n2 4 3 9\n5 6 7 18\n11 12 14 37", entry) == 0.0
