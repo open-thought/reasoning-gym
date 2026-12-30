@@ -1,3 +1,5 @@
+from decimal import getcontext, localcontext
+
 import pytest
 
 from reasoning_gym.arithmetic.decimal_arithmetic import (
@@ -5,6 +7,7 @@ from reasoning_gym.arithmetic.decimal_arithmetic import (
     DecimalArithmeticCurriculum,
     DecimalArithmeticDataset,
 )
+from reasoning_gym.arithmetic.decimal_chain_sum import DecimalChainSumConfig, DecimalChainSumDataset
 
 
 def test_decimal_arithmetic():
@@ -85,3 +88,16 @@ def test_decimal_arithmetic_curriculum():
     curriculum.decrement_attr_level("decimal_places")
     base_level_cfg = curriculum.generate_configuration(base_value)
     assert base_level_cfg.min_num_decimal_places == 2 and base_level_cfg.max_num_decimal_places == 4
+
+
+def test_decimal_context_is_restored():
+    """Generating an item must not change the precision for other code in the thread"""
+    with localcontext() as ctx:
+        ctx.prec = 28
+        chain_sum = DecimalChainSumDataset(DecimalChainSumConfig(seed=1, size=50))
+        items_before = list(chain_sum)
+
+        DecimalArithmeticDataset(DecimalArithmeticConfig(seed=0, size=1, precision=6))[0]
+
+        assert getcontext().prec == 28
+        assert list(chain_sum) == items_before
