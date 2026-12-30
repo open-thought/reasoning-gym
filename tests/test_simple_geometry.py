@@ -99,3 +99,29 @@ def test_simple_geometry_curriculum():
     curriculum.decrement_attr_level("sides")
     partially_decreased_cfg = curriculum.generate_configuration(base_value)
     assert partially_decreased_cfg.min_sides == 5 and partially_decreased_cfg.max_sides == 10
+
+
+@pytest.mark.parametrize("n_sides", [3, 4, 5, 6, 10, 15, 30])
+def test_simple_geometry_polygon_is_convex(n_sides):
+    config = SimpleGeometryConfig(min_sides=n_sides, max_sides=n_sides, size=50, seed=42)
+    answers = set()
+
+    for item in SimpleGeometryDataset(config):
+        known_angles = item["metadata"]["known_angles"]
+        missing_angle = float(item["answer"])
+        assert len(known_angles) == n_sides - 1
+        assert all(config.min_angle <= angle <= config.max_angle for angle in known_angles)
+        assert 0 < missing_angle < 180
+        assert sum(known_angles) + missing_angle == 180 * (n_sides - 2)
+        answers.add(missing_angle)
+
+    # A nearly constant answer can be guessed without reading the angles
+    assert len(answers) >= 10
+
+
+def test_simple_geometry_without_convex_solution():
+    # A hexagon needs 720 degrees, but 5 * 100 + 179 is only 679
+    config = SimpleGeometryConfig(min_sides=6, max_sides=6, max_angle=100, size=1, seed=42)
+
+    with pytest.raises(ValueError):
+        SimpleGeometryDataset(config)[0]
