@@ -126,3 +126,18 @@ def test_coin_flip_incorrect_prefixes(answer):
 def test_coin_flip_equivalent_probabilities(answer):
     dataset = CoinFlipDataset(CoinFlipConfig(seed=42))
     assert dataset.score_answer(answer, {"answer": "0.875"}) == 1.0
+
+
+@pytest.mark.parametrize("answer", ["0", "0.00001", "0.00005", "-0.00003", "0.0001"])
+def test_coin_flip_tiny_probability_rejects_values_below_tolerance(answer):
+    # 15 heads in 15 flips: 2**-15 is below the absolute tolerance, so "0" used to score 1.0
+    entry = {"answer": "3.051757812e-05"}
+    dataset = CoinFlipDataset(CoinFlipConfig(seed=42))
+    assert dataset.score_answer(answer, entry) < 1.0
+
+
+@pytest.mark.parametrize("answer", ["3.051757812e-05", "1/32768", "0.00003", "0.0000305"])
+def test_coin_flip_tiny_probability_accepts_equivalent_values(answer):
+    entry = {"answer": "3.051757812e-05"}
+    dataset = CoinFlipDataset(CoinFlipConfig(seed=42))
+    assert dataset.score_answer(answer, entry) == 1.0
