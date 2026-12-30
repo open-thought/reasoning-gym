@@ -8,6 +8,8 @@ from ..utils import StrEnum
 
 DATASET_NAME = "number_sequence"
 
+MAX_ABS_TERM = 1000  # Sequences with a larger term are rejected
+
 
 class Operation(StrEnum):
     """Basic mathematical operations that can be composed"""
@@ -132,7 +134,7 @@ class PatternGenerator:
 
         return PatternRule(operations, parameters)
 
-    def is_interesting(self, sequence: list[int], max_value: int = 1000) -> bool:
+    def is_interesting(self, sequence: list[int], max_value: int = MAX_ABS_TERM) -> bool:
         """Check if sequence is interesting enough"""
         if not sequence:
             return False
@@ -182,6 +184,10 @@ class NumberSequenceDataset(ProceduralDataset):
                 for i in range(num_terms):  # Generate terms
                     next_term = rule.apply(sequence, i)
                     sequence.append(next_term)
+                    # is_interesting() will reject this sequence. Stop here, since repeated squaring
+                    # can otherwise double the number of digits several times per term.
+                    if abs(next_term) > MAX_ABS_TERM:
+                        break
 
                 if generator.is_interesting(sequence):
                     break
