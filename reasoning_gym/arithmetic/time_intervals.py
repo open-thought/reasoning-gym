@@ -1,4 +1,5 @@
 import random
+import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from typing import Optional
@@ -98,8 +99,8 @@ class TimeIntervalsDataset(ProceduralDataset):
         # Calculate the actual difference
         if isinstance(start_time, str):
             # Handle datetime strings with weekday names in parentheses
-            start_time = start_time.split(" (")[0]  # Remove (Weekday) if present
-            end_time = end_time.split(" (")[0]
+            start_time = re.sub(r" \(\w+\)", "", start_time)  # Remove (Weekday) if present
+            end_time = re.sub(r" \(\w+\)", "", end_time)
             # Parse with UTC offset handling
             start_dt = parser.parse(start_time)
             end_dt = parser.parse(end_time)
