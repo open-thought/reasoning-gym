@@ -74,8 +74,9 @@ class IsomorphicStringsDataset(ProceduralDataset):
         s, t = [], []
         mapping = {}
 
-        # Generate a valid isomorphic pair first (leave one character for potential conflict)
-        for _ in range(string_length - 1):
+        # Only negative examples insert a conflict. Both labels must have the requested length.
+        valid_length = string_length if solvable else string_length - 1
+        for _ in range(valid_length):
             char_s = rng.choice(list(self.letters))
             if char_s not in mapping:
                 # Choose a random character that is not already mapped
