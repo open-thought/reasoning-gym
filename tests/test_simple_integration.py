@@ -113,6 +113,10 @@ def test_score_answer_cases():
         # Simplification required
         ("x**2 + C + 5 - 5", {"variable": "x", "integrand": "2*x"}, 1.0),
         ("(x**3)/3 - 2*x + C", {"variable": "x", "integrand": "x**2 - 2"}, 1.0),
+        # Unevaluated integrals
+        ("Integral(2*x, x)", {"variable": "x", "integrand": "2*x"}, 0.0),
+        ("Integral(2*x, x) + C", {"variable": "x", "integrand": "2*x"}, 0.0),
+        ("x**2 + Integral(0, x)", {"variable": "x", "integrand": "2*x"}, 0.0),
     ]
 
     for answer, metadata, expected in test_cases:

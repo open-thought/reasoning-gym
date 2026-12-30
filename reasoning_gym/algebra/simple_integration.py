@@ -110,7 +110,8 @@ When performing calculations, please follow these guidelines:
                 integrand = sympy.parse_expr(metadata["integrand"], local_dict={var: x})
 
                 # Check mathematical equivalence through simplification
-                if sympy.simplify(derivative - integrand) == 0:
+                # An unevaluated Integral differentiates back to the integrand, so reject it
+                if not user_expr.has(sympy.Integral) and sympy.simplify(derivative - integrand) == 0:
                     reward = 1.0
             except:
                 reward = 0.0
