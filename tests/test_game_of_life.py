@@ -20,6 +20,21 @@ def test_game_of_life_config_validation():
         config.validate()
 
 
+def test_game_of_life_counts_surplus_cells():
+    dataset = GameOfLifeDataset(GameOfLifeConfig(seed=42, size=1, grid_size_x=3, grid_size_y=4, filled_cells=3))
+    item = dataset[0]
+    board = json.loads(item["answer"])
+
+    assert dataset.score_answer(item["answer"], item) == 1.0
+    assert dataset.score_answer(json.dumps(board + [board[-1]]), item) == pytest.approx(12 / 16)
+    assert dataset.score_answer(json.dumps([board[0] + [1], *board[1:]]), item) == pytest.approx(12 / 13)
+    assert dataset.score_answer(json.dumps(board + [[]]), item) == pytest.approx(12 / 13)
+    assert dataset.score_answer(json.dumps([*board, None]), item) == 0.0
+    assert dataset.score_answer("{}", item) == 0.0
+    assert dataset.score_answer(json.dumps(board[:-1]), item) == pytest.approx(8 / 12)
+    assert dataset.score_answer(json.dumps([board[0][:-1], *board[1:]]), item) == pytest.approx(11 / 12)
+
+
 def test_game_of_life_deterministic():
     """Test that dataset generates same items with same seed"""
     config = GameOfLifeConfig(seed=42, size=10)
