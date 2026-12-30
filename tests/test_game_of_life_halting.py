@@ -38,6 +38,24 @@ def test_game_of_life():
         assert dataset.score_answer(answer=None, entry=item) == 0.0
 
 
+def test_game_of_life_halting_large_board_is_complete():
+    config = GameOfLifeHaltingConfig(
+        seed=45, size=2, grid_size_x=50, grid_size_y=50, difficulty=2, num_oscillators=7, max_simulation_steps=50
+    )
+    dataset = GameOfLifeHaltingDataset(config)
+    first, second = dataset[0], dataset[1]
+
+    for item in (first, second):
+        board = item["question"].split("Initial board:\n")[1]
+        rows = [line.strip(" []").split() for line in board.splitlines()]
+        assert len(rows) == config.grid_size_x
+        assert all(len(row) == config.grid_size_y for row in rows)
+        assert all(cell in ("0", "1") for row in rows for cell in row)
+
+    assert first["answer"] != second["answer"]
+    assert first["question"] != second["question"]
+
+
 def test_game_of_life_halting_deterministic():
     """Test that dataset generates same items with same seed"""
     config = GameOfLifeHaltingConfig(seed=42, size=10)
