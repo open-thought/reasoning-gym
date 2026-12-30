@@ -1858,15 +1858,15 @@ def generate_24(rng: Random, difficulty: float = 1.0) -> dict[str, Any]:
         # 2. multiple_num * relative_age > orbit_period (lower bound)
         # 3. relative_age must be between 20 and 51*difficulty
 
-        min_age = max(20, (orbit_period + 1) // multiple_num)
+        min_age = max(20, orbit_period // multiple_num + 1)
         max_age = min(int(51 * difficulty), 99 // multiple_num)
 
         if min_age <= max_age:
             relative_age = rng.randint(min_age, max_age)
         else:
             # If no valid solution in range, adjust orbit_period down
-            orbit_period = (min_age * multiple_num) - 1
-            relative_age = min_age
+            orbit_period = (max_age * multiple_num) - 1
+            relative_age = max_age
 
         result = generate_from_variables(comet_name, name, relative, orbit_period, relative_age, multiple_num)
 
