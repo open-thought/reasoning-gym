@@ -1,5 +1,6 @@
 import json
 from dataclasses import dataclass
+from itertools import zip_longest
 from random import Random
 from typing import Any, Optional
 
@@ -127,16 +128,14 @@ class GameOfLifeDataset(ProceduralDataset):
         is_2d = correct_arr and isinstance(correct_arr[0], list)
 
         if is_2d:
-            # Iterate over rows and columns of the expected grid.
-            for i, expected_row in enumerate(correct_arr):
-                for j, expected_value in enumerate(expected_row):
-                    total_cells += 1
-                    try:
-                        if ans_arr[i][j] == expected_value:
-                            correct_cells += 1
-                    except (IndexError, TypeError):
-                        # Either the row or the cell is missing, treat as incorrect.
-                        pass
+            if not isinstance(ans_arr, list) or not all(isinstance(row, list) for row in ans_arr):
+                return 0.0
+
+            # Missing and surplus cells both count as incorrect. Even an extra empty row
+            # must cost at least one cell, or an oversized grid could still score 1.
+            for expected_row, answer_row in zip_longest(correct_arr, ans_arr, fillvalue=()):
+                total_cells += max(len(expected_row), len(answer_row), 1)
+                correct_cells += sum(expected == actual for expected, actual in zip(expected_row, answer_row))
         else:
             # 1D array case.
             for i, expected_value in enumerate(correct_arr):
