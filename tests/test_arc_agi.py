@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from reasoning_gym.arc.arc_agi import ArcAgiConfig, ArcAgiCurriculum, ArcAgiDataset
@@ -140,6 +142,9 @@ def test_arc_agi_scoring():
     for item in dataset:
         # Test correct solution
         assert dataset.score_answer(item["answer"], entry=item) == 1.0
+
+        # Test correct solution after the entry was saved as JSON
+        assert dataset.score_answer(item["answer"], entry=json.loads(json.dumps(item))) == 1.0
 
         # Test invalid format
         assert dataset.score_answer("invalid grid format", entry=item) == 0.0
