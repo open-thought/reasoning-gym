@@ -166,6 +166,72 @@ def test_boxnet_iteration():
         assert first_items[i]["metadata"] == second_items[i]["metadata"]
 
 
+def test_boxnet_score_answer_malformed_json():
+    """Test that JSON of the wrong shape scores 0.0 instead of raising"""
+    config = BoxnetConfig(seed=42, size=1)
+    dataset = BoxnetDataset(config)
+    entry = dataset[0]
+
+    # Empty action list is a valid answer: no box lifted, minimum reward
+    assert dataset.score_answer("[]", entry) == 0.05
+
+    # Positive control: a hand-built plan that lifts every box onto its target scores 1.0
+    assert {"box_red", "target_red", "box_blue", "target_blue", "box_green", "target_green"} <= set(
+        entry["metadata"]["initial_state"]["0.5_0.5"]
+    )
+    plan = (
+        '[{"Agent[0.5, 0.5]": "move(box_red, target_red)"}, {"Agent[0.5, 0.5]": "move(box_blue, target_blue)"},'
+        ' {"Agent[0.5, 0.5]": "move(box_green, target_green)"}]'
+    )
+    assert dataset.score_answer(plan, entry) == 1.0
+
+    for answer in [
+        "0",
+        "1",
+        "-0",
+        "0.0",
+        "null",
+        "1" * 1000,
+        '"x"',
+        '{"a":1}',
+        "[1]",
+        '["a"]',
+        "[[]]",
+        '[{"a":"move(box_red, square[0.5, 1.5])"}]',
+    ]:
+        assert dataset.score_answer(answer, entry) == 0.0
+
+
+def test_boxnet_off_grid_adjacent_move():
+    """Test that an adjacent move to a square outside the grid is skipped instead of raising"""
+    dataset = BoxnetDataset(BoxnetConfig(seed=42, size=1))
+    entry = {"metadata": {"initial_state": {"0.5_0.5": ["box_red", "target_red"], "0.5_1.5": []}}}
+    initial_state = entry["metadata"]["initial_state"]
+
+    # Adjacent to square[0.5, 0.5] but not in the grid: skipped, no box lifted, minimum reward
+    assert dataset.score_answer('[{"Agent[0.5, 0.5]": "move(box_red, square[1.5, 0.5])"}]', entry) == 0.05
+
+    # The box stays where it was; nothing is appended to a square that does not exist
+    moved = action_from_response(initial_state, [{"Agent[0.5, 0.5]": "move(box_red, square[1.5, 0.5])"}])
+    assert moved == {"0.5_0.5": ["box_red", "target_red"], "0.5_1.5": []}
+
+    # Control: an adjacent in-grid move still moves the box, and the input state is not mutated
+    moved = action_from_response(initial_state, [{"Agent[0.5, 0.5]": "move(box_red, square[0.5, 1.5])"}])
+    assert "box_red" not in moved["0.5_0.5"]
+    assert "box_red" in moved["0.5_1.5"]
+    assert "box_red" in initial_state["0.5_0.5"]
+
+    # Control: the box moves to a square without its target, so no match is possible and the reward stays at the minimum
+    answer = (
+        '[{"Agent[0.5, 0.5]": "move(box_red, square[0.5, 1.5])"}, {"Agent[0.5, 1.5]": "move(box_red, target_red)"}]'
+    )
+    assert dataset.score_answer(answer, entry) == 0.05
+
+    # A location or agent key with one coordinate scores 0.0
+    assert dataset.score_answer('[{"Agent[0.5, 0.5]": "move(box_red, square[1.5])"}]', entry) == 0.0
+    assert dataset.score_answer('[{"Agent[0.5]": "move(box_red, square[1.5, 0.5])"}]', entry) == 0.0
+
+
 def test_boxnet_curriculum():
     """Test BoxnetCurriculum functionality"""
     curriculum = BoxnetCurriculum()

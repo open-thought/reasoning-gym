@@ -85,6 +85,9 @@ def action_from_response(pg_dict_input, original_response_dict_list):
                 ):
                     # Move box to new location
                     target_pos = f"{value[1][0]}_{value[1][1]}"
+                    # Skip a move to a square that is not in the grid, like a hallucinated current position
+                    if target_pos not in pg_dict_current:
+                        continue
                     pg_dict_current[current_pos].remove(value[0])
                     pg_dict_current[target_pos].append(value[0])
     return pg_dict_current
@@ -209,7 +212,10 @@ class BoxnetDataset(ProceduralDataset):
             except:
                 return 0.00
 
-            pg_dict_returned = action_from_response(entry["metadata"]["initial_state"], answer_dict)
+            try:
+                pg_dict_returned = action_from_response(entry["metadata"]["initial_state"], answer_dict)
+            except (TypeError, AttributeError, IndexError):
+                return 0.0
 
             initial_boxes = 0
             for items in entry["metadata"]["initial_state"].values():
