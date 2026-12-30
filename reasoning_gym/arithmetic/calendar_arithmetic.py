@@ -356,7 +356,7 @@ class CalendarArithmeticDataset(ProceduralDataset):
         year_end = date(year, 12, 31)
         start_date = self._random_date_between(rng, year_start, year_end)
         max_delta = timedelta(days=self.config.offset_upper_bound)
-        end_date = self._random_date_between(rng, start_date, start_date + max_delta)
+        end_date = self._random_date_between(rng, start_date, min(year_end, start_date + max_delta))
 
         count = 0
 

@@ -1,6 +1,7 @@
 import calendar
 import math
-from datetime import date
+import re
+from datetime import date, datetime, timedelta
 
 import pytest
 
@@ -230,3 +231,16 @@ def test_calendar_curriculum():
     increased_cfg: CalendarArithmeticConfig = curriculum.generate_configuration()
     assert increased_cfg.tasks == ["weekday_of_date", "is_leap_year", "weekday_offset"]
     assert increased_cfg.offset_upper_bound == 100
+
+
+def test_count_business_days_dates_match_question():
+    config = CalendarArithmeticConfig(tasks=["count_business_days"], seed=0, size=500)
+
+    for item in CalendarArithmeticDataset(config):
+        printed = re.findall(r"(\w+day), (\w+) (\d+)", item["question"])
+        start, end = (datetime.strptime(f"{month} {day} {config.year}", "%B %d %Y") for _, month, day in printed)
+        assert start <= end
+        assert [start.strftime("%A"), end.strftime("%A")] == [weekday for weekday, _, _ in printed]
+
+        days = (start + timedelta(days=i) for i in range((end - start).days + 1))
+        assert int(item["answer"]) == sum(day.weekday() < 5 for day in days)
