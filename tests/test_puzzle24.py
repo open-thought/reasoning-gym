@@ -87,6 +87,69 @@ def test_puzzle24_score_answer_individual():
     assert dataset.score_answer("not a valid expression", entry) == 0.01  # Invalid expression
 
 
+def test_puzzle24_score_answer_requires_item_numbers():
+    config = Puzzle24Config(seed=42, size=50)
+    dataset = Puzzle24Dataset(config)
+    for item in dataset:
+        if sorted(item["metadata"]["numbers"]) != [1, 1, 4, 6]:
+            assert dataset.score_answer("6*4*1*1", item) == 0.01
+
+    entry = {"metadata": {"numbers": [4, 5, 7, 8]}}
+    assert dataset.score_answer("(8 - 7 + 5) * 4", entry) == 1.0
+    assert dataset.score_answer("4*(5+8-7)", entry) == 1.0
+    assert dataset.score_answer("6*4*1*1", entry) == 0.01
+    assert dataset.score_answer("4*(5+8-7)+0", entry) == 0.01  # Extra number
+
+
+def test_puzzle24_score_answer_exact_value():
+    config = Puzzle24Config(seed=42)
+    dataset = Puzzle24Dataset(config)
+    entry = {"metadata": {"numbers": [7, 7, 2, 1]}}
+    assert dataset.score_answer("7*7/2*1", entry) == 0.01  # 24.5, not 24
+
+    entry = {"metadata": {"numbers": [2, 3, 3, 1]}}
+    assert dataset.score_answer("2**3*3*1", entry) == 0.01  # '**' is not an allowed operator
+    assert dataset.score_answer("__import__('os')", entry) == 0.01
+
+
+@pytest.mark.parametrize(
+    "numbers, answer",
+    [
+        ([2, 3, 4, 6], "2//3 + 4*6"),
+        ([2, 3, 4, 6], "2/ /3 + 4*6"),
+        ([2, 3, 4, 6], "2/\n/3 + 4*6"),
+        ([2, 3, 4, 4], "2**3 + 4*4"),
+        ([2, 3, 4, 4], "2* *3 + 4*4"),
+    ],
+)
+def test_puzzle24_score_answer_rejects_other_operators(numbers, answer):
+    dataset = Puzzle24Dataset(Puzzle24Config(seed=42))
+    assert dataset.score_answer(answer, {"metadata": {"numbers": numbers}}) == 0.01
+
+
+@pytest.mark.parametrize("answer", ["8/(3-8/3)", "8 / (3 - 8 / 3)", " 8/ ( 3-8 /3 ) "])
+def test_puzzle24_score_answer_allows_spaces(answer):
+    dataset = Puzzle24Dataset(Puzzle24Config(seed=42))
+    assert dataset.score_answer(answer, {"metadata": {"numbers": [3, 3, 8, 8]}}) == 1.0
+
+
+def test_puzzle24_score_answer_requires_configured_operators():
+    dataset = Puzzle24Dataset(Puzzle24Config(operators=("+", "*"), seed=42))
+    entry = {"metadata": {"numbers": [4, 5, 7, 8]}}
+    assert dataset.score_answer("4*(5+8-7)", entry) == 0.01  # '-' is not a configured operator
+    assert dataset.score_answer("4*5+8/(7-5)", {"metadata": {"numbers": [4, 5, 5, 7, 8]}}) == 0.01
+    assert dataset.score_answer("5*4+7-8+5", {"metadata": {"numbers": [4, 5, 5, 7, 8]}}) == 0.01
+    assert dataset.score_answer("3*7+2+1", {"metadata": {"numbers": [1, 2, 3, 7]}}) == 1.0
+
+
+@pytest.mark.parametrize("operators", [("+", "*"), ("+", "*", "/"), ("-", "*"), ("+", "-", "*", "/")])
+def test_puzzle24_generated_answers_use_configured_operators(operators):
+    dataset = Puzzle24Dataset(Puzzle24Config(operators=operators, seed=42, size=50))
+    for item in dataset:
+        assert not set(item["answer"]) & (set("+-*/") - set(operators))
+        assert dataset.score_answer(item["answer"], item) == 1.0
+
+
 def test_puzzle24_iteration():
     """Test that iteration respects dataset size"""
     config = Puzzle24Config(size=5, seed=42)  # Small size for testing
