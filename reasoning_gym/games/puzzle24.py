@@ -81,7 +81,11 @@ class Puzzle24Dataset(ProceduralDataset):
                             found_divisor = True
                             break
                     if not found_divisor:
-                        expr = expr - syms[i]
+                        # Fall back to an operator the config allows, so the answer passes score_answer.
+                        if "-" in self.config.operators or "+" not in self.config.operators:
+                            expr = expr - syms[i]
+                        else:
+                            expr = expr + syms[i]
                 else:
                     expr = expr + syms[i]
 
@@ -122,6 +126,8 @@ class Puzzle24Dataset(ProceduralDataset):
                 # sympy joins split operators, so "* *" is a power and "/ /" a floor division.
                 compact = "".join(answer.split())
                 if "**" in compact or "//" in compact:
+                    return reward
+                if any(op in answer and op not in self.config.operators for op in "+-*/"):
                     return reward
                 used_numbers = sorted(int(num) for num in re.findall(r"\d+", answer))
                 if used_numbers != sorted(entry["metadata"]["numbers"]):

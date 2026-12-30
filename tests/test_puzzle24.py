@@ -133,6 +133,23 @@ def test_puzzle24_score_answer_allows_spaces(answer):
     assert dataset.score_answer(answer, {"metadata": {"numbers": [3, 3, 8, 8]}}) == 1.0
 
 
+def test_puzzle24_score_answer_requires_configured_operators():
+    dataset = Puzzle24Dataset(Puzzle24Config(operators=("+", "*"), seed=42))
+    entry = {"metadata": {"numbers": [4, 5, 7, 8]}}
+    assert dataset.score_answer("4*(5+8-7)", entry) == 0.01  # '-' is not a configured operator
+    assert dataset.score_answer("4*5+8/(7-5)", {"metadata": {"numbers": [4, 5, 5, 7, 8]}}) == 0.01
+    assert dataset.score_answer("5*4+7-8+5", {"metadata": {"numbers": [4, 5, 5, 7, 8]}}) == 0.01
+    assert dataset.score_answer("3*7+2+1", {"metadata": {"numbers": [1, 2, 3, 7]}}) == 1.0
+
+
+@pytest.mark.parametrize("operators", [("+", "*"), ("+", "*", "/"), ("-", "*"), ("+", "-", "*", "/")])
+def test_puzzle24_generated_answers_use_configured_operators(operators):
+    dataset = Puzzle24Dataset(Puzzle24Config(operators=operators, seed=42, size=50))
+    for item in dataset:
+        assert not set(item["answer"]) & (set("+-*/") - set(operators))
+        assert dataset.score_answer(item["answer"], item) == 1.0
+
+
 def test_puzzle24_iteration():
     """Test that iteration respects dataset size"""
     config = Puzzle24Config(size=5, seed=42)  # Small size for testing
