@@ -70,6 +70,27 @@ def test_group_anagrams_dataset_items():
         assert all(len(group) <= 3 for group in solution)
 
 
+def test_group_anagrams_curriculum_does_not_leak_groups():
+    """The first curriculum level should not reveal a fixed pairing of positions."""
+    curriculum = GroupAnagramsCurriculum()
+    config = curriculum.generate_configuration({"size": 20, "seed": 42})
+    # Keep input length fixed so the same position-only solver applies to every item.
+    config.max_anagram_groups = config.min_anagram_groups
+    dataset = GroupAnagramsDataset(config)
+
+    layouts = []
+    for item in dataset:
+        words = json.loads(item["question"].splitlines()[-1])
+        assert words == item["metadata"]["words"]
+        # A fixed interleaving can leak pairs even when no anagrams are adjacent.
+        positions = {word: i for i, word in enumerate(words)}
+        pairs = {tuple(sorted((positions[a], positions[b]))) for a, b in item["metadata"]["solution"]}
+        layouts.append(pairs)
+        assert dataset.score_answer(item["answer"], item) == 1.0
+
+    assert not set.intersection(*layouts)
+
+
 def test_group_anagrams_dataset_iteration():
     """Test that iteration respects dataset size"""
     config = GroupAnagramsConfig(size=5, seed=42)
