@@ -75,6 +75,22 @@ def test_graph_color():
         assert dataset.score_answer(answer=None, entry=item) == 0.0
 
 
+@pytest.mark.parametrize(
+    "answer, expected_score",
+    [
+        ({"0": 2, "1": 1}, 1.0),  # valid alternative to the generated coloring
+        ([1, 2, 0], 0.01),  # list membership and indexing both succeed for vertices 0 and 1
+        ({"0": True, "1": 2}, 0.01),
+        ({"0": 1, "1": 2, "2": 3}, 0.01),  # extra vertex
+    ],
+)
+def test_graph_color_assignments(answer, expected_score):
+    config = GraphColorConfig(seed=42, min_num_vertices=2, max_num_vertices=2)
+    dataset = GraphColorDataset(config)
+
+    assert dataset.score_answer(json.dumps(answer), dataset[0]) == expected_score
+
+
 def test_graph_color_curriculum():
     curriculum = GraphColorCurriculum()
 
