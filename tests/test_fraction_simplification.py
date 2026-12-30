@@ -158,3 +158,16 @@ def test_fraction_simplification_curriculum():
     partially_decreased_cfg = curriculum.generate_configuration(base_value)
     assert partially_decreased_cfg.min_value == 1 and partially_decreased_cfg.max_value == 100
     assert partially_decreased_cfg.min_factor == 1 and partially_decreased_cfg.max_factor == 100
+
+
+def test_fraction_latex_extra_terms():
+    dataset = FractionSimplificationDataset(FractionSimplificationConfig(seed=42, size=1))
+    item = dataset[0]
+    numerator = item["metadata"]["simplified_numerator"]
+    denominator = item["metadata"]["simplified_denominator"]
+    answer = rf"\frac{{{numerator}}}{{{denominator}}}"
+
+    assert dataset.score_answer(answer, item) == 1.0
+    assert dataset.score_answer(f"${answer}$", item) == 1.0
+    assert dataset.score_answer(answer + " + 1", item) < 1.0
+    assert dataset.score_answer(f"${answer}$ + 1", item) < 1.0
