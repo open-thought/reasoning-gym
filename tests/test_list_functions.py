@@ -82,3 +82,27 @@ def test_list_functions_generators():
             assert isinstance(x, dict)
 
         i += 1
+
+
+@pytest.mark.parametrize("task", range(17))
+def test_list_functions_generators_only_use_given_rng(task):
+    """Test that a generator depends on nothing but the rng it is given"""
+    generator = ListFunctionsDataset(ListFunctionsDatasetConfig(seed=42)).generators[task]
+
+    for seed in range(5):
+        assert list(generator(Random(seed)).items()) == list(generator(Random(seed)).items())
+
+
+@pytest.mark.parametrize("task", [13, 14])
+def test_list_functions_yes_no_answer_varies(task):
+    """Test that the question of a yes/no task can have either answer and both are shown as examples"""
+    generator = ListFunctionsDataset(ListFunctionsDatasetConfig(seed=42)).generators[task]
+
+    answers = []
+    for seed in range(200):
+        pairs = generator(Random(seed))
+        _, answer = pairs.popitem()
+        answers.append(answer)
+        assert set(pairs.values()) == {"[0]", "[1]"}
+
+    assert min(answers.count("[0]"), answers.count("[1]")) > 50
