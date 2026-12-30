@@ -65,7 +65,7 @@ class MahjongPuzzleDataset(ProceduralDataset):
 
     def _check_chi(self, cards: str, new_card: str) -> bool:
         """Check if a Chi pattern exists with the new card"""
-        all_cards = sorted(list(cards + new_card))
+        all_cards = sorted(set(cards + new_card))
         for i in range(len(all_cards) - 2):
             seq = all_cards[i : i + 3]
             if ord(seq[1]) == ord(seq[0]) + 1 and ord(seq[2]) == ord(seq[1]) + 1 and new_card in seq:
@@ -88,12 +88,16 @@ class MahjongPuzzleDataset(ProceduralDataset):
             round_outcome = rng.choice(["Peng", "Chi", "Pass"])
             if round_outcome == "Peng" and any(self._check_peng(cards, c) for c in self.vocabulary):
                 new_card = rng.choice([c for c in self.vocabulary if self._check_peng(cards, c)])
-                result = "Peng"
             elif round_outcome == "Chi" and any(self._check_chi(cards, c) for c in self.vocabulary):
                 new_card = rng.choice([c for c in self.vocabulary if self._check_chi(cards, c)])
-                result = "Chi"
             else:
                 new_card = rng.choice(self.vocabulary)
+
+            if self._check_peng(cards, new_card):
+                result = "Peng"
+            elif self._check_chi(cards, new_card):
+                result = "Chi"
+            else:
                 result = "Pass"
 
             # Update states
