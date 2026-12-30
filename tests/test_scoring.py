@@ -129,6 +129,34 @@ class TestMathMatch:
     def test_non_parseable_returns_zero(self):
         assert math_match("not math at all ???", "also not math ???") == 0.0
 
+    @pytest.mark.parametrize(
+        "predicted, expected",
+        [
+            ("31", "3 1 3 9 8 0 1 2 4"),
+            ("4 2 1 3 9 8 0 1 3", "3 1 3 9 8 0 1 2 4"),
+            ("YOU CENTROPOLIS BY", "BY CENTROPOLIS YOU"),
+            ("AHEM,THEM,TEEM", "TEEM,THEM,AHEM"),
+            ("b, a", "a, b"),
+            ("silent", "listen"),
+            ("6303944914", "6272582004"),
+        ],
+    )
+    def test_wrong_answers_not_matched(self, predicted, expected):
+        assert math_match(predicted, expected) == 0.0
+
+    @pytest.mark.parametrize(
+        "predicted, expected",
+        [
+            ("1 + x**2", "x**2 + 1"),
+            (r"\frac{1}{2}", "0.5"),
+            ("C + 2*exp(x)", "2*exp(x) + C"),
+            ("{2, 1}", "{1, 2}"),
+        ],
+    )
+    def test_math_expressions_still_match(self, predicted, expected):
+        pytest.importorskip("math_verify")
+        assert math_match(predicted, expected) == 1.0
+
 
 # ---------------------------------------------------------------------------
 # _mathrm_to_text helper
@@ -167,6 +195,13 @@ class TestCascadeScoreStandalone:
 
     def test_mismatch(self):
         assert cascade_score("42", "99") == 0.0
+
+    def test_integers_compared_exactly(self):
+        assert cascade_score("6303944914", "6272582004") == 0.0
+        assert cascade_score("714561", "714560") == 0.0
+        assert cascade_score("100000000000000001", "100000000000000000") == 0.0
+        assert cascade_score("256.0", "256") >= 0.99
+        assert cascade_score("+256", "256") >= 0.99
 
     def test_empty_answer(self):
         assert cascade_score("", "42") == 0.0
@@ -232,6 +267,24 @@ class TestScoreAnswerCascadeMethod:
             base = ds.score_answer(entry["answer"], entry)
             cascaded = ds.score_answer_cascade(entry["answer"], entry)
             assert cascaded >= base
+
+    @pytest.mark.parametrize(
+        "name, make_wrong",
+        [
+            ("products", lambda a: str(int(a) + max(1, abs(int(a)) // 200))),
+            ("chain_sum", lambda a: str(int(a) + max(1, abs(int(a)) // 200))),
+            ("caesar_cipher", lambda a: " ".join(reversed(a.split()))),
+            ("word_ladder", lambda a: ",".join(reversed(a.split(",")))),
+            ("path_star", lambda a: " ".join(reversed(a.split()))),
+        ],
+    )
+    def test_wrong_answer_not_upgraded(self, name, make_wrong):
+        ds = reasoning_gym.create_dataset(name, size=10, seed=1234)
+        for entry in ds:
+            wrong = make_wrong(entry["answer"])
+            if wrong == entry["answer"]:
+                continue
+            assert ds.score_answer_cascade(wrong, entry) == ds.score_answer(wrong, entry)
 
 
 # ---------------------------------------------------------------------------
