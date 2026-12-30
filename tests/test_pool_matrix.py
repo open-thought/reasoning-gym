@@ -74,6 +74,17 @@ def test_pool_matrix_dataset_items():
         assert pool_type in ["average", "max"]
 
 
+@pytest.mark.parametrize("min_cols, max_cols", [(2, 4), (2, 10), (12, 14)])
+def test_pool_matrix_respects_column_range(min_cols, max_cols):
+    """Test that the number of columns follows min_cols, not min_rows"""
+    config = PoolMatrixConfig(min_rows=8, max_rows=10, min_cols=min_cols, max_cols=max_cols, size=200, seed=42)
+    dataset = PoolMatrixDataset(config)
+
+    cols = {item["metadata"]["cols"] for item in dataset}
+    assert min(cols) == min_cols
+    assert max(cols) == max_cols
+
+
 def test_pool_matrix_dataset_iteration():
     """Test that iteration respects dataset size"""
     config = PoolMatrixConfig(size=5, seed=42)
