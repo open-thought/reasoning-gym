@@ -3,6 +3,7 @@ from random import Random
 from typing import Dict, List, Optional
 
 import cellpylib as cpl
+import numpy as np
 
 from ..coaching import BaseCurriculum, ScalarAttributeDefinition
 from ..factory import ProceduralDataset, register_dataset
@@ -351,8 +352,8 @@ class GameOfLifeHaltingDataset(ProceduralDataset):
                 attempts -= 1
             # If no valid placement is found after many attempts, we skip this pattern.
 
-        # Convert the initial board state to string
-        board_str = str(initial_board)
+        # Keep every cell visible and each row on one line, even on large boards.
+        board_str = np.array2string(initial_board, threshold=initial_board.size, max_line_width=2 * grid_y + 3)
 
         # Create the question string.
         question = (
