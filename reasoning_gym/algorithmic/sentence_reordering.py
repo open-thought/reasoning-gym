@@ -81,11 +81,8 @@ class SentenceReorderingDataset(ProceduralDataset):
         if set(sentence_dataset.keys()) != {"input", "goal"}:
             raise KeyError("The dictionary must contain only 'input' and 'goal' keys")
 
-        # Solve the task by sorting words to match the goal sentence
-        input_words = sentence_dataset["input"].split()
-        question = " ".join(input_words)
-        goal_words = sentence_dataset["goal"].split()
-        solved_sentence = " ".join(sorted(input_words, key=lambda word: goal_words.index(word)))
+        question = sentence_dataset["input"]
+        solved_sentence = sentence_dataset["goal"]
         # Check for length of alphanumeric characters in the solved sentence
         word_count = len(re.findall(r"\b\w+\b", solved_sentence))
 
