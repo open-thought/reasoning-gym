@@ -152,3 +152,18 @@ def test_group_anagrams_curriculum():
     partially_decreased_cfg = curriculum.generate_configuration(base_value)
     assert partially_decreased_cfg.min_anagram_groups == 5 and partially_decreased_cfg.max_anagram_groups == 10
     assert partially_decreased_cfg.min_words_per_group == 2 and partially_decreased_cfg.max_words_per_group == 5
+
+
+def test_group_anagrams_pairwise_reward():
+    dataset = GroupAnagramsDataset(GroupAnagramsConfig(pairwise_reward=True))
+    item = {"metadata": {"solution": [["ate", "eat", "tea"], ["nat", "tan"]]}}
+    assert dataset.score_answer('[["tan","nat"],["tea","eat","ate"]]', item) == 1.0
+    # Splitting off "tea" preserves two of four gold pairs, with no false pairs.
+    assert dataset.score_answer('[["ate","eat"],["tea"],["nat","tan"]]', item) == pytest.approx(2 / 3)
+    assert dataset.score_answer('[["ate","eat","tea","nat","tan"]]', item) == pytest.approx(4 / 7)
+    assert dataset.score_answer('[["ate"],["eat"],["tea"],["nat"],["tan"]]', item) == 0.0
+    for bad in (None, "not JSON", '["ate"]', '[["ate","eat","tea"]]', '[["ate","eat","tea"],["nat","nat"]]'):
+        assert dataset.score_answer(bad, item) == 0.0
+    assert dataset.score_answer('[["ate","eat","tea"],["nat","tan"],[]]', item) == 0.0
+    singletons = {"metadata": {"solution": [["ate"], ["tan"]]}}
+    assert dataset.score_answer('[["tan"],["ate"]]', singletons) == 1.0

@@ -7,7 +7,7 @@ https://leetcode.com/problems/group-anagrams/description/
 """
 
 import json
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from random import Random
 from typing import Any, Optional
@@ -40,6 +40,7 @@ class GroupAnagramsConfig:
 
     size: int = 500  # Virtual dataset size
     seed: Optional[int] = None
+    pairwise_reward: bool = False  # Use same-group pair F1 instead of exact partition scoring.
 
     def validate(self):
         """Validate configuration parameters"""
@@ -85,6 +86,33 @@ class GroupAnagramsDataset(ProceduralDataset):
         anagrams = list(res.values())
         return self._sort_nested_list(anagrams)
 
+    @staticmethod
+    def _pairwise_f1(groups: list[list[str]], oracle: list[list[str]]) -> float:
+        """Score a complete partition by unordered same-group pairs, without enumerating the pairs."""
+        if not isinstance(groups, list) or not all(
+            isinstance(group, list) and group and all(isinstance(word, str) for word in group) for group in groups
+        ):
+            return 0.0
+
+        expected = Counter(word for group in oracle for word in group)
+        if Counter(word for group in groups for word in group) != expected:
+            return 0.0
+
+        def pairs(n: int) -> int:
+            return n * (n - 1) // 2
+
+        # All occurrences of a word belong to the same anagram class.
+        labels = {word: i for i, group in enumerate(oracle) for word in group}
+        gold_pairs = sum(pairs(len(group)) for group in oracle)
+        predicted_pairs = sum(pairs(len(group)) for group in groups)
+        shared = 0
+        for group in groups:
+            counts = Counter(labels[word] for word in group)
+            shared += sum(pairs(n) for n in counts.values())
+
+        total = gold_pairs + predicted_pairs
+        return 2 * shared / total if total else 1.0
+
     def score_answer(self, answer: Optional[str], entry: dict[str, Any]) -> float:
         """Score a single Group Anagrams question"""
         reward = 0.0
@@ -92,6 +120,8 @@ class GroupAnagramsDataset(ProceduralDataset):
             try:
                 answer = json.loads(answer)
                 oracle = entry["metadata"]["solution"]
+                if self.config.pairwise_reward:
+                    return self._pairwise_f1(answer, oracle)
                 answer_str = json.dumps(self._sort_nested_list(answer))
                 oracle_str = json.dumps(self._sort_nested_list(oracle))
                 if answer_str == oracle_str:
