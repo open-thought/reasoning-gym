@@ -203,6 +203,8 @@ def generate_2(rng: Random, difficulty: float = 1.0) -> dict[str, Any]:
         max_p2 = min(90, int(100 * difficulty))  # Cap at 90%
         p2_choices = list(range(20, max_p2 + 1, divisor))
         p2 = rng.choice(p2_choices) if p2_choices else 20
+        while remaining * p2 % 100:  # redraw until p2% of remaining is a whole number of students
+            p2 = rng.choice(p2_choices)
 
         result = generate_from_variables(teacher, total, p1, p2, group1, group2, group3, event)
 
@@ -290,7 +292,10 @@ def generate_3(rng: Random, difficulty: float = 1.0) -> dict[str, Any]:
             minutes_per_page = min_minutes
             # Round up pages_per_letter to make total minutes divisible by 60
             total_minutes = multiplier * minutes_per_page
-            pages_per_letter = ((total_minutes + 59) // 60 * 60) // (multiplier // pages_per_letter)
+            letters_received = multiplier // pages_per_letter
+            pages_per_letter = ((total_minutes + 59) // 60 * 60) // letters_received
+            while letters_received * pages_per_letter * minutes_per_page % 60:
+                pages_per_letter += 1
         else:
             minutes_per_page = rng.choice(valid_minutes)
 
@@ -366,6 +371,8 @@ def generate_4(rng: Random, difficulty: float = 1.0) -> dict[str, Any]:
         per_pan = min(per_pan, int(24 * difficulty))
 
         num_jars = int(rng.randint(3, int(15 * difficulty)))
+        while num_jars * per_jar % per_pan:  # redraw until the jars fill whole pans
+            num_jars = int(rng.randint(3, int(15 * difficulty)))
 
         result = generate_from_variables(name, item, food, location, container, num_jars, per_jar, per_pan)
 
@@ -3115,7 +3122,7 @@ def generate_39(rng: Random, difficulty: float = 1.0) -> dict[str, Any]:
 def generate_40(rng: Random, difficulty: float = 1.0) -> dict[str, Any]:
 
     def generate_from_variables(item: str, n1: int, c1: str, c2: str, c3: str, p: int) -> dict[str, Any]:
-        more_cards = int(p / 100 * n1)
+        more_cards = p * n1 // 100
         n2 = n1 + more_cards
         n3 = n1 + n2
         total = n3 + n3
@@ -3838,7 +3845,7 @@ def generate_49(rng: Random, difficulty: float = 1.0) -> dict[str, Any]:
         spent = total * (100 - percent) / 100  # Amount spent
         cost_item1 = n1 * price1 / 100  # Cost of item1
         spent_item2 = spent - cost_item1  # Amount spent on item2
-        n2 = int(spent_item2 / (price2 / 100))  # Number of item2 bought
+        n2 = round(spent_item2 / (price2 / 100))  # Number of item2 bought, whole except for float error
 
         question = f"The vending machines sell {item1} for {price1} cents and {item2} for {price2} cents. {name} spent {currency}{total} and got {n1} bags of {item1} and had {percent}% of his money left. How many {item2} did he buy?"
 
@@ -3917,12 +3924,9 @@ def generate_49(rng: Random, difficulty: float = 1.0) -> dict[str, Any]:
                 valid_totals.append(t)
 
         if not valid_totals:
-            # Fallback: adjust values to make it work
-            total = 1000  # Use a reasonable default
-            percent = 10  # Use values that work well with 100
-            n1 = 1
-        else:
-            total = rng.choice(valid_totals)
+            # No total gives a whole number of item2 for these prices: draw a new set
+            return generate_example(rng, difficulty)
+        total = rng.choice(valid_totals)
 
         result = generate_from_variables(name, item1, item2, price1, price2, total, n1, percent, currency)
 

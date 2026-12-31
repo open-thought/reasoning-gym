@@ -1,3 +1,5 @@
+from fractions import Fraction
+from math import floor
 from random import Random
 
 import pytest
@@ -127,3 +129,49 @@ def test_gsm_symbolic_comet_ages():
         variables = generator(rng, 1.0)["metadata"]["variables"]
         assert variables["first_viewing_age"] > 0
         assert variables["second_viewing_age"] < 100
+
+
+def exact_students_leaving(v):
+    group1 = Fraction(v["total_students"] * v["percent_group1"], 100)
+    return group1 + (v["total_students"] - group1) * v["percent_group23"] / 100
+
+
+def exact_rounded_prices(v):
+    # half a dollar rounds up, as the explanation in the answer says
+    prices = [floor(Fraction(str(price)) + Fraction(1, 2)) for price in v["original_prices"]]
+    return sum(price * quantity for price, quantity in zip(prices, v["quantities"]))
+
+
+@pytest.mark.parametrize(
+    "task, exact_answer",
+    [
+        (2, exact_students_leaving),
+        (3, lambda v: Fraction(v["total_minutes"], 60)),
+        (4, lambda v: Fraction(v["num_jars"] * v["per_jar"], v["per_pan"])),
+        (40, lambda v: 4 * v["n1"] + Fraction(2 * v["n1"] * v["p"], 100)),
+        (
+            49,
+            lambda v: Fraction(
+                v["total_spent"] * (100 - v["percent_change"]) - v["num_item1"] * v["price1"], v["price2"]
+            ),
+        ),
+        (
+            60,
+            lambda v: v["beach_time"]
+            + Fraction(v["sidewalk_distance"] * v["beach_time"], v["speed_multiplier"] * v["beach_distance"]),
+        ),
+        (75, lambda v: Fraction(v["n1"], 2) + 3 * v["n2"]),
+        (92, exact_rounded_prices),
+        (
+            99,
+            lambda v: Fraction(f"{v['initial_amount']:.2f}") - v["quantity"] * Fraction(str(v["unit_price"])),
+        ),
+    ],
+)
+def test_gsm_symbolic_exact_answers(task, exact_answer):
+    """The answer is the exact result for the numbers in the question, not a truncated one"""
+    generator = GSMSymbolicDataset(GSMSymbolicDatasetConfig(size=1, seed=42)).generators[task]
+    rng = Random(42)
+    for _ in range(3000):
+        item = generator(rng, 1.0)
+        assert Fraction(item["answer"]) == exact_answer(item["metadata"]["variables"]), item["question"]

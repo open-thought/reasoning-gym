@@ -765,6 +765,8 @@ def generate_60(rng: Random, difficulty: float = 1.0) -> dict[str, Any]:
 
         # Generate sidewalk_dist last since it has fewest constraints
         sidewalk_dist = rng.randint(10, min(int(20 * difficulty), 15))
+        while sidewalk_dist * beach_time % (speed_mult * beach_dist):  # redraw until sidewalk_time is whole
+            sidewalk_dist = rng.randint(10, min(int(20 * difficulty), 15))
         total_dist = beach_dist + sidewalk_dist
 
         result = generate_from_variables(name, unit, total_dist, beach_dist, sidewalk_dist, speed_mult, beach_time)
@@ -1997,6 +1999,8 @@ def generate_75(rng: Random, difficulty: float = 1.0) -> dict[str, Any]:
         # Generate numbers that ensure integer results
         n1 = int(rng.randint(2, int(20 * difficulty)))
         n2 = int(rng.randint(2, int(20 * difficulty)))
+        while n1 % 2:  # name2 has half of n1
+            n1 = int(rng.randint(2, int(20 * difficulty)))
         frac1 = 0.5  # half
         mult1 = 3.0  # three times
 
@@ -3289,9 +3293,9 @@ def generate_92(rng: Random, difficulty: float = 1.0) -> dict[str, Any]:
         currency: str,
     ) -> dict[str, Any]:
 
-        round_p1 = round(price1)
-        round_p2 = round(price2)
-        round_p3 = round(price3)
+        round_p1 = int(price1 + 0.5)  # round() would take 4.50 to 4
+        round_p2 = int(price2 + 0.5)
+        round_p3 = int(price3 + 0.5)
 
         total = num1 * round_p1 + num2 * round_p2 + num3 * round_p3
 
@@ -3884,17 +3888,17 @@ def generate_99(rng: Random, difficulty: float = 1.0) -> dict[str, Any]:
         name: str, currency: str, initial_amount: float, quantity: int, item: str, store_type: str, unit_price: float
     ) -> dict[str, Any]:
         total_cost = quantity * unit_price
-        remaining = initial_amount - total_cost
+        remaining = round(initial_amount - total_cost)  # whole except for float error
 
         question = f"{name} has {currency}{initial_amount:.2f} and wants to buy {quantity} {item}s from a bin at the {store_type} store. Each {item} costs {currency}{unit_price:.2f}. How much money does {name} have left after paying for the {item}s?"
 
-        answer_cot = f"{name} paid {quantity} * {currency}{unit_price:.2f} = {currency}{total_cost:.2f} for the {item}s.\n{name} has {currency}{initial_amount:.2f} - {currency}{total_cost:.2f} = {currency}{int(remaining)} left.\n#### {int(remaining)}"
+        answer_cot = f"{name} paid {quantity} * {currency}{unit_price:.2f} = {currency}{total_cost:.2f} for the {item}s.\n{name} has {currency}{initial_amount:.2f} - {currency}{total_cost:.2f} = {currency}{remaining} left.\n#### {remaining}"
 
         return {
             "question": question,
-            "answer": format_number(int(remaining)),
+            "answer": format_number(remaining),
             "answer_cot": answer_cot,
-            "answer_value": int(remaining),
+            "answer_value": remaining,
             "variables": {
                 "name": name,
                 "currency": currency,
