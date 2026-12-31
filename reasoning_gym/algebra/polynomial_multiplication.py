@@ -1,3 +1,4 @@
+import ast
 import random
 from dataclasses import dataclass
 from typing import Any, Optional
@@ -159,14 +160,82 @@ When performing calculations, please follow these guidelines:
 
         return polynomial_expr
 
+    def _parse_polynomial_answer(self, answer: str, allowed_vars: set[str]) -> sp.Expr:
+        """Safely parse an expanded polynomial without executing arbitrary code or SymPy functions.
+
+        Only integer literals, the allowed variable names, unary +/-, and binary +, -, * and ** are
+        accepted. The base of ** must be a variable name or a small integer literal, and the exponent a
+        non-negative integer literal no larger than the highest degree a product can have, so an answer
+        cannot make SymPy build huge coefficients through nested powers.
+
+        Args:
+            answer: The polynomial expression to parse.
+            allowed_vars: Variable names that may appear in the expression.
+
+        Returns:
+            The parsed SymPy expression.
+
+        Raises:
+            SyntaxError: If the answer is not a valid Python expression.
+            ValueError: If the answer uses unsupported syntax or an out-of-range power.
+        """
+        tree = ast.parse(answer.strip(), mode="eval")
+        max_exp = self.config.max_degree * self.config.max_polynomials
+
+        def _eval_node(node: ast.AST) -> sp.Expr:
+            if isinstance(node, ast.Expression):
+                return _eval_node(node.body)
+            if isinstance(node, ast.Constant) and type(node.value) is int:
+                return sp.Integer(node.value)
+            if isinstance(node, ast.Name) and node.id in allowed_vars:
+                return sp.Symbol(node.id)
+            if isinstance(node, ast.UnaryOp):
+                operand = _eval_node(node.operand)
+                if isinstance(node.op, ast.UAdd):
+                    return operand
+                if isinstance(node.op, ast.USub):
+                    return -operand
+                raise ValueError("Unsupported unary operator")
+            if isinstance(node, ast.BinOp):
+                if isinstance(node.op, ast.Pow):
+                    if not (
+                        isinstance(node.right, ast.Constant)
+                        and type(node.right.value) is int
+                        and 0 <= node.right.value <= max_exp
+                    ):
+                        raise ValueError("Exponent must be a bounded non-negative integer")
+                    if isinstance(node.left, ast.Name) and node.left.id in allowed_vars:
+                        return sp.Symbol(node.left.id) ** sp.Integer(node.right.value)
+                    if (
+                        isinstance(node.left, ast.Constant)
+                        and type(node.left.value) is int
+                        and abs(node.left.value) <= 10**6
+                        and node.right.value <= 20
+                    ):
+                        return sp.Integer(node.left.value) ** sp.Integer(node.right.value)
+                    raise ValueError("The base of ** must be a variable or a small integer literal")
+                left = _eval_node(node.left)
+                right = _eval_node(node.right)
+                if isinstance(node.op, ast.Add):
+                    return left + right
+                if isinstance(node.op, ast.Sub):
+                    return left - right
+                if isinstance(node.op, ast.Mult):
+                    return left * right
+                raise ValueError("Unsupported binary operator")
+            raise ValueError(f"Unsupported syntax node: {type(node).__name__}")
+
+        return _eval_node(tree)
+
     def score_answer(self, answer: Optional[str], entry: dict[str, Any]) -> float:
         reward = 0.0
         if answer is not None:
             try:
-                predicted_poly = sp.parse_expr(answer)
-                target_poly = sp.parse_expr(entry["answer"])
+                allowed_vars = set(self.config.variables) | set(entry.get("metadata", {}).get("variables", []))
+                predicted_poly = self._parse_polynomial_answer(answer, allowed_vars)
+                target_poly = self._parse_polynomial_answer(entry["answer"], allowed_vars)
 
-                # Check if the difference simplifies to zero (i.e. they are equivalent).
+                # Check if the expressions are structurally equal in expanded form.
                 if predicted_poly == target_poly:
                     reward = 1.0
             except Exception:
