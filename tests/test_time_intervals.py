@@ -180,3 +180,47 @@ def test_time_intervals_keep_milliseconds(monkeypatch):
     assert item["answer"] == "00:00:01.001"
     assert dataset.score_answer(item["answer"], item) == 1.0
     assert dataset.score_answer(item["answer"] + ":20", item) == 0.0
+
+
+def test_timezone_conversion_preserves_elapsed_duration():
+    config = TimeIntervalsConfig(
+        size=1,
+        seed=44,
+        task_types=["datetime_tz"],
+        max_date_difference_days=1,
+        max_time_difference_seconds=60,
+    )
+    dataset = TimeIntervalsDataset(config)
+    item = dataset[0]
+    # These seeded draws choose a 15-second elapsed time and change the
+    # offset from -0900 to +0600. Changing only the timezone label moves
+    # the end instant 15 hours backwards instead of displaying it locally.
+    assert item["metadata"]["start_time"] == "2153-08-05 12:14:18-09:00"
+    assert item["metadata"]["end_time"] == "2153-08-06 03:14:33+06:00"
+    assert item["answer"] == "0 days, 00:00"
+    assert dataset.score_answer(item["answer"], item) == 1.0
+
+
+def test_timezone_durations_within_curriculum_bounds():
+    config = TimeIntervalsConfig(
+        size=500,
+        seed=42,
+        task_types=["datetime_tz"],
+        max_date_difference_days=1,
+        max_time_difference_seconds=60,
+    )
+    dataset = TimeIntervalsDataset(config)
+    checked = 0
+    for item in dataset:
+        metadata = item["metadata"]
+        if "%z" not in metadata["format"]:
+            continue
+        start = datetime.fromisoformat(metadata["start_time"])
+        end = datetime.fromisoformat(metadata["end_time"])
+        if start.utcoffset() != end.utcoffset():
+            checked += 1
+        elapsed = (end - start).total_seconds()
+        max_elapsed = 86400 * config.max_date_difference_days + config.max_time_difference_seconds
+        assert 0 <= elapsed <= max_elapsed
+        assert dataset.score_answer(item["answer"], item) == 1.0
+    assert checked > 0
