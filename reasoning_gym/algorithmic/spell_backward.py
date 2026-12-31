@@ -74,15 +74,9 @@ class SpellBackwardDataset(ProceduralDataset):
                 if expected_answer == answer:
                     return 1.0
                 else:
-                    answer_len = len(expected_answer)
-                    for i in range(len(expected_answer)):
-                        if i < len(expected_answer) and i < len(answer):
-                            if expected_answer[i] == answer[i]:
-                                reward += 1 / answer_len
-                            else:
-                                continue
-                        else:
-                            break
+                    # Count first and divide once: adding up 1 / len misses 1.0 for some lengths
+                    matches = sum(a == b for a, b in zip(expected_answer, answer))
+                    reward = matches / len(expected_answer)
                     if reward == 1.0:
                         reward -= 0.2
             except:
