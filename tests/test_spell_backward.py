@@ -82,3 +82,14 @@ def test_spell_backward_curriculum():
     curriculum.decrement_attr_level("word_len")
     partially_decreased_cfg = curriculum.generate_configuration(base_value)
     assert partially_decreased_cfg.min_word_len == 3 and partially_decreased_cfg.max_word_len == 3
+
+
+def test_spell_backward_extra_text_loses_credit_for_every_length():
+    """The right letters followed by more text score 0.8, whatever the word length"""
+    dataset = SpellBackwardDataset(SpellBackwardConfig(seed=42, size=1))
+    for length in range(3, 11):
+        answer = "abcdefghij"[:length]
+        entry = {"answer": answer}
+        assert dataset.score_answer(answer, entry) == 1.0
+        assert dataset.score_answer(answer + " is wrong", entry) == 0.8
+        assert dataset.score_answer(answer[:-1], entry) == (length - 1) / length
