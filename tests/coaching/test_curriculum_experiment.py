@@ -1,11 +1,14 @@
 import io
+from dataclasses import replace
 
 import pytest
 import yaml
 
+from reasoning_gym.arithmetic.chain_sum import ChainSumConfig, ChainSumCurriculum
 from reasoning_gym.coaching.base_curriculum import DefaultCurriculumContext, RangeAttributeMode
 from reasoning_gym.coaching.curriculum_config import CurriculumAttributeConfig, CurriculumExperimentConfig
 from reasoning_gym.coaching.experiment import CurriculumExperiment
+from reasoning_gym.composite import CompositeDataset
 
 
 def test_curriculum_experiment_initialization():
@@ -138,3 +141,26 @@ def test_curriculum_experiment_from_yaml():
     chain_sum_curriculum = experiment.curricula["chain_sum"]
     assert chain_sum_curriculum.get_attr_level("num_terms") == 1
     assert chain_sum_curriculum.get_attr_level("num_digits") == 2
+
+
+def test_curriculum_child_seeds_follow_the_composite():
+    config = CurriculumExperimentConfig(
+        curricula={
+            "chain_sum": CurriculumAttributeConfig(attribute_levels={"*": 0}),
+            "leg_counting": CurriculumAttributeConfig(attribute_levels={"*": 0}),
+        }
+    )
+    train = CurriculumExperiment(name="train", config=config, size=16, seed=0).composite
+    repeat = CurriculumExperiment(name="repeat", config=config, size=16, seed=0).composite
+    validation = CompositeDataset(replace(train.config, seed=len(train)))
+
+    assert [ds.config.seed for ds in train.datasets.values()] == [1, 2]
+    assert [ds.config.seed for ds in validation.datasets.values()] == [17, 18]
+    assert list(train) == list(repeat)
+
+
+def test_curriculum_preserves_explicit_child_seed(monkeypatch):
+    monkeypatch.setattr(ChainSumCurriculum, "generate_configuration", lambda self, context: ChainSumConfig(seed=0))
+    config = CurriculumExperimentConfig(curricula={"chain_sum": CurriculumAttributeConfig(attribute_levels={"*": 0})})
+    experiment = CurriculumExperiment(name="train", config=config, size=16, seed=42)
+    assert experiment.composite.datasets["chain_sum"].seed == 0

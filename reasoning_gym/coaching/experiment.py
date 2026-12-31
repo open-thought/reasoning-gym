@@ -80,8 +80,11 @@ class CurriculumExperiment(Experiment):
             # Generate dataset config from curriculum
             dataset_config = curriculum.generate_configuration(context=context)
 
-            # Create dataset spec
-            spec = DatasetSpec(name=dataset_name, weight=attr_config.weight, config=dataset_config.__dict__)
+            # A default seed=None would bypass CompositeDataset's child seed derivation.
+            options = vars(dataset_config).copy()
+            if seed is not None and options.get("seed") is None:
+                options.pop("seed", None)
+            spec = DatasetSpec(name=dataset_name, weight=attr_config.weight, config=options)
             dataset_specs.append(spec)
 
         # Create composite config with all datasets
