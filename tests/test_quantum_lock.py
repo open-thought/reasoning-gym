@@ -116,6 +116,32 @@ def test_quantumlock_scoring():
             assert dataset.score_answer(lower_solution, item) == 1.0
 
 
+def test_quantumlock_only_rewards_legal_paths():
+    dataset = QuantumLockDataset(QuantumLockConfig(seed=1))
+    entry = {
+        "answer": "A → A",
+        "metadata": {
+            "solution_path": ["A", "A"],
+            "initial_state": "red",
+            "initial_value": 0,
+            "target_value": 4,
+            "buttons": [
+                {"name": "A", "type": "add", "value": 2, "active_state": "any"},
+                {"name": "B", "type": "multiply", "value": 2, "active_state": "green"},
+                {"name": "C", "type": "add", "value": 1, "active_state": "red"},
+            ],
+        },
+    }
+    assert dataset.score_answer("a → b", entry) == 1.0
+    assert dataset.score_answer("A -> B", entry) == 1.0
+    assert dataset.score_answer("A → A → C", entry) == 0.0  # overshoots
+    assert dataset.score_answer("CAC", entry) == 0.5
+    assert dataset.score_answer("B → A → A", entry) == 0.0  # B unavailable at the start
+    assert dataset.score_answer("A → C → B", entry) == 0.0  # C unavailable after A
+    assert dataset.score_answer("A → X → A", entry) == 0.0  # not a button
+    assert dataset.score_answer("A → A → B", entry) == 0.0  # invalid extra press
+
+
 def test_quantum_lock_curriculum():
     """Test the QuantumLockCurriculum functionality"""
     curriculum = QuantumLockCurriculum()
