@@ -234,7 +234,7 @@ class TimeIntervalsDataset(ProceduralDataset):
 
                 # Calculate end time and convert to end timezone
                 end_dt = base + timedelta(days=diff_days, seconds=diff_seconds)
-                end_dt = end_dt.replace(tzinfo=pytz.FixedOffset(end_offset * 60))
+                end_dt = end_dt.astimezone(pytz.FixedOffset(end_offset * 60))
                 end_format = format_str.replace("%z", "%+05d" % (end_offset * 100))
 
                 # Format times with their respective timezone offsets
