@@ -99,5 +99,17 @@ or served as inspiration for parts of our codebase:
 }
 ```
 
+### CMU Pronouncing Dictionary (rhyme dataset)
+- Source: https://github.com/cmusphinx/cmudict (commit 74790861f652b15e4ac49015a90074ad62a27690)
+- License: BSD-2-Clause style
+- Copyright (C) 1993-2015 Carnegie Mellon University
+- Full notice: reasoning_gym/data/rhyme_lexicon_LICENSE.txt
+
+### SCOWL word lists (rhyme dataset)
+- Source: http://wordlist.aspell.net/ (release 2020.12.07)
+- License: permissive (see full notice)
+- Copyright 2000-2018 by Kevin Atkinson, plus the sources listed in the notice
+- Full notice: reasoning_gym/data/rhyme_lexicon_LICENSE.txt
+
 We are deeply grateful to all authors of these projects for making their work available
 under open source licenses, enabling us to build upon their contributions.

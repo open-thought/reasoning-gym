@@ -14,6 +14,7 @@ from . import (
     geometry,
     graphs,
     induction,
+    linguistics,
     logic,
     probability,
 )
@@ -33,6 +34,7 @@ __all__ = [
     "geometry",
     "graphs",
     "logic",
+    "linguistics",
     "induction",
     "probability",
     "create_dataset",
