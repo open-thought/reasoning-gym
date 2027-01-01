@@ -262,6 +262,32 @@ def test_capture_verification():
     assert final_white < initial_white, "The solution move should capture at least one opponent stone."
 
 
+@pytest.mark.parametrize("min_board_size, max_board_size, max_stones", [(9, 13, 15), (5, 10, 10)])
+def test_answer_is_unique_best_capture(min_board_size, max_board_size, max_stones):
+    """The stored answer must capture, and capture more white stones than any other legal move."""
+    config = TsumegoConfig(
+        min_board_size=min_board_size, max_board_size=max_board_size, max_stones=max_stones, size=100, seed=42
+    )
+    dataset = TsumegoDataset(config)
+
+    for entry in dataset:
+        board = entry["metadata"]["board"]
+        size = len(board)
+        num_white = sum(row.count("O") for row in board)
+        captures = {}
+        for row in range(size):
+            for col in range(size):
+                board_after = [line[:] for line in board]
+                dataset._ko_point = None
+                if dataset._make_move(board_after, row, col, "X"):
+                    move = f"{chr(ord('A') + col)}{size - row}"
+                    captures[move] = num_white - sum(line.count("O") for line in board_after)
+
+        most = max(captures.values())
+        assert most > 0
+        assert [move for move, count in captures.items() if count == most] == [entry["answer"]]
+
+
 def test_tsumego_curriculum():
     """Test the TsumegoCurriculum functionality"""
     from reasoning_gym.games.tsumego import TsumegoCurriculum

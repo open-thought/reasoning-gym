@@ -104,24 +104,45 @@ class TsumegoDataset(ProceduralDataset):
             liberties.update(self._get_liberties(board, row, col))
         return len(liberties)
 
-    def _would_capture(self, board: list[list[str]], row: int, col: int, color: str) -> bool:
-        """Check if a move would capture any opponent stones"""
+    def _captured_stones(self, board: list[list[str]], row: int, col: int, color: str) -> set[tuple[int, int]]:
+        """Get the opponent stones that would be removed if `color` played at (row, col)"""
         size = len(board)
         opponent = "O" if color == "X" else "X"
-
         # Make a copy of the board and place the stone
         board_copy = self._copy_board(board)
         board_copy[row][col] = color
+        captured = set()
 
-        checked = set()
         for dr, dc in DIRECTIONS:
             r, c = row + dr, col + dc
-            if 0 <= r < size and 0 <= c < size and board_copy[r][c] == opponent and (r, c) not in checked:
+            if 0 <= r < size and 0 <= c < size and board_copy[r][c] == opponent and (r, c) not in captured:
                 group = self._get_group(board_copy, r, c)
-                checked.update(group)
                 if self._count_liberties(board_copy, group) == 0:
-                    return True
-        return False
+                    captured |= group
+        return captured
+
+    def _would_capture(self, board: list[list[str]], row: int, col: int, color: str) -> bool:
+        """Check if a move would capture any opponent stones"""
+        return len(self._captured_stones(board, row, col, color)) > 0
+
+    def _is_unique_best_capture(self, board: list[list[str]], move: tuple[int, int]) -> bool:
+        """Check that `move` captures white stones, and more of them than any other move by Black"""
+        size = len(board)
+        # Every stone on the board needs a liberty, otherwise the position cannot occur in a game
+        for r in range(size):
+            for c in range(size):
+                if board[r][c] != "." and self._count_liberties(board, self._get_group(board, r, c)) == 0:
+                    return False
+
+        num_captured = len(self._captured_stones(board, move[0], move[1], "X"))
+        if num_captured == 0:
+            return False
+        return all(
+            len(self._captured_stones(board, r, c, "X")) < num_captured
+            for r in range(size)
+            for c in range(size)
+            if board[r][c] == "." and (r, c) != move
+        )
 
     def _is_valid_move(self, board: list[list[str]], row: int, col: int, color: str) -> bool:
         """Check if a move is legal (not suicide, unless it captures)"""
@@ -167,8 +188,9 @@ class TsumegoDataset(ProceduralDataset):
 
         return True
 
-    def _generate_capture_problem(self, size: int, rng: Random) -> tuple[list[list[str]], tuple[int, int]]:
-        """Generate a capture problem"""
+    def _place_random_stones(self, size: int, rng: Random) -> list[list[str]]:
+        """Play random legal moves on an empty board, leaving room for the capture setup"""
+        self._ko_point = None
         board = [["." for _ in range(size)] for _ in range(size)]
         stones_placed = 0
         max_stones = self.config.max_stones - 4  # Reserve space for capture setup
@@ -180,7 +202,10 @@ class TsumegoDataset(ProceduralDataset):
             if board[row][col] == "." and self._is_valid_move(board, row, col, color):
                 self._make_move(board, row, col, color)
                 stones_placed += 1
+        return board
 
+    def _generate_capture_problem(self, size: int, rng: Random) -> tuple[list[list[str]], tuple[int, int]]:
+        """Generate a capture problem"""
         tries = 0
         formation_options = {
             "plus": {
@@ -200,7 +225,12 @@ class TsumegoDataset(ProceduralDataset):
             },
         }
 
-        while tries < 50:
+        while tries < 5000:
+            if tries % 50 == 0:
+                # Start over with other stones when no setup fits between the current ones
+                background = self._place_random_stones(size, rng)
+            # A rejected attempt must not leave its stones behind for the next one
+            board = self._copy_board(background)
             row = rng.randint(1, size - 2)
             col = rng.randint(1, size - 2)
             formation_type = rng.choice(list(formation_options.keys()))
@@ -233,7 +263,9 @@ class TsumegoDataset(ProceduralDataset):
                         decoy_color = "X" if rng.random() < 0.5 else "O"
                         board[decoy_pos[0]][decoy_pos[1]] = decoy_color
 
-                if self._is_valid_move(board, forced_move[0], forced_move[1], "X"):
+                # The formation can touch white stones that were already on the board and share their liberties,
+                # so make sure that the move still captures and is the single best answer
+                if self._is_unique_best_capture(board, forced_move):
                     return board, forced_move
             tries += 1
         raise RuntimeError("Failed to generate a capture problem")
