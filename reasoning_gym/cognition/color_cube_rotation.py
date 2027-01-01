@@ -190,7 +190,11 @@ class ColorCubeRotationDataset(ProceduralDataset):
 
         for i, from_side in enumerate(rotations):
             template = rotation_templates[0] if i == 0 else rng.choice(rotation_templates[1:])
-            story_parts.append(f"\n{template.format(side=from_side.value)}")
+            step = template.format(side=from_side.value)
+            if from_side == Side.BOTTOM:
+                # The bottom reaches the top by a half turn around either horizontal axis, so name the one we use.
+                step += " This is a half turn that leaves the left and right sides where they are."
+            story_parts.append(f"\n{step}")
 
         # Ask question
         story_parts.append(f"\nWhat is now the color of the {target_side.value} side of the cube?")
