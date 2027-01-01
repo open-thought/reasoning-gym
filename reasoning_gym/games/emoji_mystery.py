@@ -108,7 +108,7 @@ _EMOJIS = [
     "💟",
     "❣",
     "💔",
-    "❤️",
+    "❤",
     "🧡",
     "💛",
     "💚",
@@ -220,6 +220,8 @@ class EmojiMysteryDataset(ProceduralDataset):
             byte_val = self.variance_selector_to_byte(char)
             if byte_val is not None:
                 decoded_bytes.append(byte_val)
+        if variation_selectors_part.startswith("\ufe0f") and decoded_bytes and decoded_bytes[0] == 0x0F:
+            decoded_bytes = decoded_bytes[1:]
         return bytes(decoded_bytes).decode("utf-8")
 
     def byte_to_variance_selector(self, byte: bytes) -> bytes:

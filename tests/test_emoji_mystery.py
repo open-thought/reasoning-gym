@@ -135,3 +135,21 @@ def test_emoji_mystery_curriculum():
     decreased_cfg = curriculum.generate_configuration(base_value, context=context)
     assert decreased_cfg.min_words_in_sentence == 10
     assert decreased_cfg.max_words_in_sentence == 20
+
+
+def test_emoji_mystery_all_emojis_round_trip():
+    """Every base emoji must be single-codepoint and decode cleanly without extra bytes."""
+    dataset = EmojiMysteryDataset(EmojiMysteryConfig(seed=42, size=10))
+    sentence = "Our common ancestors lived in caves."
+
+    assert "❤" in dataset.emojis
+    assert "❤️" not in dataset.emojis
+    for emoji in dataset.emojis:
+        assert len(emoji) == 1, f"Emoji {emoji!r} has length {len(emoji)}"
+        encoded = dataset.encode(sentence, emoji)
+        assert encoded[1:] != "" and not encoded[1:].startswith("\ufe0f")
+        assert dataset.decode(encoded) == sentence
+
+    # Backwards-compatible decoding for legacy two-codepoint heart sequences
+    legacy_encoded = dataset.encode(sentence, "❤️")
+    assert dataset.decode(legacy_encoded) == sentence
