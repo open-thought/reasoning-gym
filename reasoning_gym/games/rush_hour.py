@@ -300,7 +300,7 @@ class Board:
         if piece.fixed:
             return
 
-        for _step in range(abs(dir)):
+        for _step in range(min(abs(dir), BOARD_SIZE)):
             if piece.stride == H:
                 # reverse / left (negative steps)
                 if ((piece.mask & LEFT_COLUMN) == 0) and dir < 0:
@@ -317,7 +317,7 @@ class Board:
                         self._do_move(i, 1)
                         continue
 
-                # print("NOOP", target, dir)
+                break
             else:
                 # reverse / up (negative steps)
                 if ((piece.mask & TOP_ROW) == 0) and dir < 0:
@@ -333,7 +333,7 @@ class Board:
                         self._do_move(i, 1)
                         continue
 
-                # print("NOOP", target, dir)
+                break
 
     def perform_moves(self, ops: str) -> None:
         # This pattern matches:
