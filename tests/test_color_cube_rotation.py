@@ -1,3 +1,5 @@
+import re
+
 import pytest
 
 from reasoning_gym import create_dataset
@@ -89,6 +91,36 @@ def test_cube_rotations():
     assert cube.colors[Side.BACK] == original[Side.TOP]
     assert cube.colors[Side.RIGHT] == original[Side.RIGHT]  # Unchanged
     assert cube.colors[Side.LEFT] == original[Side.LEFT]  # Unchanged
+
+
+def test_question_has_a_single_answer():
+    """Replay the rotations using only the question text. Every reading of it must give the stored answer."""
+
+    def turn(colors, to_top):
+        # Quarter turn that brings `to_top` to the top: each side takes the color of the next one in the ring.
+        opposite = {"front": "back", "back": "front", "left": "right", "right": "left"}
+        ring = ["top", to_top, "bottom", opposite[to_top]]
+        return {**colors, **{side: colors[ring[(i + 1) % 4]] for i, side in enumerate(ring)}}
+
+    dataset = create_dataset("color_cube_rotation", seed=42, size=200, min_rotations=1, max_rotations=5)
+    bottom_turns = 0
+    for item in dataset:
+        initial, *steps, final = item["question"].split("\n\n")
+        cubes = [{side: color for color, side in re.findall(r"- a (\w+) (\w+) side", initial)}]
+        for step in steps:
+            to_top = re.search(r"\b(front|back|left|right|bottom)\b", step).group(1)
+            if to_top != "bottom":
+                cubes = [turn(cube, to_top) for cube in cubes]
+                continue
+            bottom_turns += 1
+            # A half turn can go over the front or over the right side, unless the question says which.
+            ways = ["front"] if "leaves the left and right sides where they are" in step else ["front", "right"]
+            cubes = [turn(turn(cube, way), way) for cube in cubes for way in ways]
+
+        target = re.search(r"color of the (\w+) side", final).group(1)
+        assert {cube[target] for cube in cubes} == {item["answer"]}, item["question"]
+
+    assert bottom_turns > 0
 
 
 def test_color_cube_curriculum():
