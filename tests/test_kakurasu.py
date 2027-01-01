@@ -14,6 +14,14 @@ def test_kakurasu_config_validation():
         config = KakurasuConfig(p_ones=-0.1)  # negative probability
         config.validate()
 
+    with pytest.raises(AssertionError):
+        config = KakurasuConfig(min_cols=2, max_cols=5)  # min_cols < 3
+        config.validate()
+
+    with pytest.raises(AssertionError):
+        config = KakurasuConfig(min_cols=4, max_cols=10)  # max_cols > 9
+        config.validate()
+
 
 def test_kakurasu_deterministic():
     """Test that dataset generates same puzzles with same seed"""
@@ -127,6 +135,35 @@ def test_kakurasu_answer_scoring():
         # None or empty answer should score 0.0
         assert dataset.score_answer(None, item) == 0.0
         assert dataset.score_answer("", item) == 0.0
+
+
+def test_kakurasu_score_answer_rejects_malformed_tokens():
+    """score_answer should reject non-binary digits, multi-digit tokens, extra text, and blank lines."""
+    entry = {
+        "metadata": {
+            "n_rows": 2,
+            "n_cols": 4,
+            "row_sums": [4, 9],
+            "col_sums": [1, 2, 3, 2],
+        }
+    }
+    dataset = KakurasuDataset(KakurasuConfig(min_rows=3, max_rows=3, min_cols=4, max_cols=4, seed=42, size=1))
+
+    valid = "1 0 1 0\n0 1 1 1"
+    assert dataset.score_answer(valid, entry) == 1.0
+    assert dataset.score_answer("  1\t0  1 0  \n0 1 1 1\n", entry) == 1.0
+
+    # Extra digits 2-9 injected alongside valid 0/1 cells
+    assert dataset.score_answer("1 8 0 9 1 9 0\n0 1 1 1", entry) == 0.0
+    # Multi-digit numbers split into 0/1 digits ("10" -> [1, 0], "01" -> [0, 1])
+    assert dataset.score_answer("10 1 0\n0 1 1 1", entry) == 0.0
+    assert dataset.score_answer("1 01 0\n0 1 1 1", entry) == 0.0
+    # Arbitrary non-binary text or punctuation
+    assert dataset.score_answer("foo 1 bar 0 baz 1 qux 0\n0 1 1 1", entry) == 0.0
+    assert dataset.score_answer("1 0 1 0 (sum=4)\n0 1 1 1", entry) == 0.0
+    assert dataset.score_answer("a1b0c1d0\n0 1 1 1", entry) == 0.0
+    # Interior blank lines
+    assert dataset.score_answer("1 0 1 0\n\n0 1 1 1", entry) == 0.0
 
 
 def test_futoshiki_curriculum():

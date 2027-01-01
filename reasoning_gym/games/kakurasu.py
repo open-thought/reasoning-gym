@@ -38,10 +38,10 @@ class KakurasuConfig:
 
     def validate(self):
         """Validate configuration parameters"""
-        assert 3 <= self.min_rows <= 9, "n_rows must be between 3 and 9"
-        assert 3 <= self.max_rows <= 9, "n_cols must be between 3 and 9"
-        assert 3 <= self.min_rows <= 9, "n_rows must be between 3 and 9"
-        assert 3 <= self.max_cols <= 9, "n_cols must be between 3 and 9"
+        assert 3 <= self.min_rows <= 9, "min_rows must be between 3 and 9"
+        assert 3 <= self.max_rows <= 9, "max_rows must be between 3 and 9"
+        assert 3 <= self.min_cols <= 9, "min_cols must be between 3 and 9"
+        assert 3 <= self.max_cols <= 9, "max_cols must be between 3 and 9"
         assert self.min_rows <= self.max_rows, "min_rows must be less than or equal to max_rows"
         assert self.min_cols <= self.max_cols, "min_cols must be less than or equal to max_cols"
         assert 0 <= self.p_ones <= 1, "p_ones must be between 0 and 1"
@@ -215,10 +215,18 @@ class KakurasuDataset(ProceduralDataset):
         except Exception:
             return 0.0
 
-    def _parse_grid(self, answer: str) -> list[list[str]]:
+    def _parse_grid(self, answer: str) -> list[list[int]]:
         grid = []
         for line in answer.strip().split("\n"):
-            grid.append([int(c) for c in line.strip() if c in "01"])
+            tokens = line.strip().split()
+            if not tokens:
+                return []
+            row = []
+            for token in tokens:
+                if token not in ("0", "1"):
+                    return []
+                row.append(int(token))
+            grid.append(row)
         return grid
 
 
