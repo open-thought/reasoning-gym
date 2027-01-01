@@ -108,7 +108,7 @@ class AliceInWonderlandDataset(ProceduralDataset):
                 Template(
                     "$female_name has $num_sisters sisters and she also has "
                     "$num_brothers brothers. How many sisters does "
-                    "$male_name's brother have?"
+                    "$male_name, a brother of $female_name, have?"
                 ),
             ],
             TaskType.FRIENDS: [
