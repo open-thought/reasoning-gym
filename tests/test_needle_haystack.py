@@ -76,6 +76,20 @@ def test_needle_haystack():
         assert dataset.score_answer(answer=None, entry=item) == 0.0
 
 
+def test_needle_haystack_has_a_single_answer():
+    """Only one name in the haystack may match the question"""
+    config = NeedleHaystackConfig(seed=42, size=50, min_num_statements=5000, max_num_statements=5000)
+
+    for item in NeedleHaystackDataset(config):
+        haystack, question = item["question"].split("\n")
+        asked = question.removeprefix("Who ").removesuffix("? Reply only with a name.")
+        statements = [statement.split(" ", 1) for statement in haystack.strip().removesuffix(".").split(". ")]
+
+        assert {name for name, fact in statements if fact == asked} == {item["answer"]}
+        assert len(statements) == item["metadata"]["num_statements"]
+        assert len(statements) >= 4990  # only the other matches are dropped
+
+
 def test_needle_haystack_curriculum():
     curriculum = NeedleHaystackCurriculum()
 
