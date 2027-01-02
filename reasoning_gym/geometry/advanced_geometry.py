@@ -1,3 +1,4 @@
+import math
 import random
 from dataclasses import dataclass, field
 from typing import Any, Optional
@@ -248,17 +249,21 @@ class AdvancedGeometryDataset(ProceduralDataset):
                     else:
                         reward = 0.01
                 elif metadata["task_type"] == "orthocenter":
-                    x_coord = float(answer.split(",")[0].replace("(", "").strip())
-                    y_coord = float(answer.split(",")[1].replace(")", "").strip())
+                    parts = answer.split(",")
+                    if len(parts) != 2:
+                        return 0.01
+                    x_coord = float(parts[0].replace("(", "").strip())
+                    y_coord = float(parts[1].replace(")", "").strip())
+                    if not (math.isfinite(x_coord) and math.isfinite(y_coord)):
+                        return 0.01
 
-                    ortho_0, ortho_1 = metadata["ortho"]
-                    if "/" in ortho_0:
-                        ortho_0 = int(ortho_0.split("/")[0]) / int(ortho_0.split("/")[1])
-                    if "/" in ortho_1:
-                        ortho_1 = int(ortho_1.split("/")[0]) / int(ortho_1.split("/")[1])
+                    if "orthocenter_approx" in metadata:
+                        expected_x, expected_y = metadata["orthocenter_approx"]
+                    else:
+                        ortho_0, ortho_1 = metadata["ortho"]
+                        expected_x = float(sympy.sympify(ortho_0).evalf())
+                        expected_y = float(sympy.sympify(ortho_1).evalf())
 
-                    expected_x = float(ortho_0)
-                    expected_y = float(ortho_1)
                     if x_coord == expected_x and y_coord == expected_y:
                         reward = 1.0
                     elif (np.round(x_coord, 3) == np.round(expected_x, 3)) and (
@@ -270,12 +275,26 @@ class AdvancedGeometryDataset(ProceduralDataset):
                 elif metadata["task_type"] == "incircle_radius":
                     if answer == expected_answer:
                         reward = 1.0
-                    elif np.round(float(answer), 2) == np.round(float(metadata["incircle_radius_exact"]), 2):
-                        reward = 0.5
-                    elif len(answer.strip()) > 0:
-                        reward = 0.05
-                    else:
+                    elif len(answer.strip()) == 0:
                         reward = 0.01
+                    else:
+                        if "incircle_radius_approx" in metadata:
+                            expected_radius = float(metadata["incircle_radius_approx"])
+                        else:
+                            expected_radius = float(sympy.sympify(metadata["incircle_radius_exact"]).evalf())
+                        try:
+                            parsed_radius = float(answer)
+                        except ValueError:
+                            reward = 0.05
+                        else:
+                            if not math.isfinite(parsed_radius):
+                                reward = 0.05
+                            elif math.isclose(parsed_radius, expected_radius, rel_tol=0.0, abs_tol=1e-9):
+                                reward = 1.0
+                            elif np.round(parsed_radius, 2) == np.round(expected_radius, 2):
+                                reward = 0.5
+                            else:
+                                reward = 0.05
                 else:
                     raise ValueError(f"Unknown task_type: {task_type}")
             except Exception as e:

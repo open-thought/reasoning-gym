@@ -110,3 +110,69 @@ def test_advanced_geometry_curriculum():
     partially_decreased_cfg = curriculum.generate_configuration(base_value)
     assert partially_decreased_cfg.min_coord == -10
     assert partially_decreased_cfg.max_coord == 100
+
+
+def test_advanced_geometry_incircle_radius_scoring():
+    dataset = AdvancedGeometryDataset(AdvancedGeometryConfig(seed=42, size=50, task_types=["incircle_radius"]))
+
+    # Check generated items with symbolic exact expressions
+    checked_two_dec = 0
+    for item in dataset:
+        approx = item["metadata"]["incircle_radius_approx"]
+        assert dataset.score_answer(item["answer"], item) == 1.0
+        two_dec = f"{approx:.2f}"
+        if two_dec != item["answer"]:
+            assert dataset.score_answer(two_dec, item) == 0.5
+            checked_two_dec += 1
+    assert checked_two_dec > 0
+
+    # Symbolic exact metadata without incircle_radius_approx still scores 2-decimal rounding as 0.5
+    symbolic_entry = {
+        "answer": "1.500",
+        "metadata": {
+            "task_type": "incircle_radius",
+            "incircle_radius_exact": "3/2",
+        },
+    }
+    assert dataset.score_answer("1.500", symbolic_entry) == 1.0
+    assert dataset.score_answer("1.5", symbolic_entry) == 1.0
+    assert dataset.score_answer("1.50", symbolic_entry) == 1.0
+    assert dataset.score_answer("wrong", symbolic_entry) == 0.05
+    assert dataset.score_answer("nan", symbolic_entry) == 0.05
+    assert dataset.score_answer("inf", symbolic_entry) == 0.05
+    assert dataset.score_answer("", symbolic_entry) == 0.01
+    assert dataset.score_answer("   ", symbolic_entry) == 0.01
+    assert dataset.score_answer(None, symbolic_entry) == 0.0
+
+    irrational_entry = {
+        "answer": "1.414",
+        "metadata": {
+            "task_type": "incircle_radius",
+            "incircle_radius_exact": "sqrt(2)",
+            "incircle_radius_approx": 2**0.5,
+        },
+    }
+    assert dataset.score_answer("1.414", irrational_entry) == 1.0
+    assert dataset.score_answer("1.41", irrational_entry) == 0.5
+    assert dataset.score_answer("1.42", irrational_entry) == 0.05
+    assert dataset.score_answer("1.4142135623730951", irrational_entry) == 1.0
+
+
+def test_advanced_geometry_orthocenter_scoring():
+    dataset = AdvancedGeometryDataset(AdvancedGeometryConfig(seed=42, size=10, task_types=["orthocenter"]))
+    item = dataset[0]
+
+    assert dataset.score_answer(item["answer"], item) == 1.0
+    assert dataset.score_answer(item["answer"] + ", 999", item) == 0.01
+    assert dataset.score_answer("(nan, 0.0)", item) == 0.01
+    assert dataset.score_answer("(inf, 0.0)", item) == 0.01
+
+    symbolic_ortho = {
+        "answer": "(2.400, -1.750)",
+        "metadata": {
+            "task_type": "orthocenter",
+            "ortho": ("12/5", "-7/4"),
+        },
+    }
+    assert dataset.score_answer("(2.4, -1.75)", symbolic_ortho) == 1.0
+    assert dataset.score_answer("(2.4, -1.75, 0)", symbolic_ortho) == 0.01
