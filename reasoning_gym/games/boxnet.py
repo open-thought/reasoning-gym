@@ -53,7 +53,8 @@ def action_from_response(pg_dict_input, original_response_dict_list):
                     location = tuple(map(float, re.findall(r"\d+\.?\d*", location)))
                 transformed_dict[coordinates] = [item, location]
 
-        # Process each move with the current state
+        # Agents act simultaneously. A delivered box is available only in the next step.
+        arrivals = []
         for key, value in transformed_dict.items():
             current_pos = f"{key[0]}_{key[1]}"
 
@@ -62,12 +63,13 @@ def action_from_response(pg_dict_input, original_response_dict_list):
                 # For now, we just skip these invalid moves, but it may be desirable to also penalise them somehow
                 continue
 
+            if not value[0].startswith("box_") or value[0] not in pg_dict_current[current_pos]:
+                continue
+
             # Check if this is a box-target matching move
             if (
-                value[0] in pg_dict_current[current_pos]
-                and isinstance(value[1], str)
+                isinstance(value[1], str)
                 and value[1] in pg_dict_current[current_pos]
-                and value[0].startswith("box_")
                 and value[1].startswith("target_")
                 and value[0][4:] == value[1][7:]
             ):
@@ -76,9 +78,7 @@ def action_from_response(pg_dict_input, original_response_dict_list):
                 pg_dict_current[current_pos].remove(value[1])
 
             # Check if this is a movement to another square
-            elif value[0] in pg_dict_current[current_pos] and isinstance(
-                value[1], tuple
-            ):  # Only check coordinates for square movements
+            elif isinstance(value[1], tuple):
                 # Calculate if move is to adjacent square
                 if (np.abs(key[0] - value[1][0]) == 0 and np.abs(key[1] - value[1][1]) == 1) or (
                     np.abs(key[0] - value[1][0]) == 1 and np.abs(key[1] - value[1][1]) == 0
@@ -89,7 +89,10 @@ def action_from_response(pg_dict_input, original_response_dict_list):
                     if target_pos not in pg_dict_current:
                         continue
                     pg_dict_current[current_pos].remove(value[0])
-                    pg_dict_current[target_pos].append(value[0])
+                    arrivals.append((target_pos, value[0]))
+
+        for target_pos, box in arrivals:
+            pg_dict_current[target_pos].append(box)
     return pg_dict_current
 
 
