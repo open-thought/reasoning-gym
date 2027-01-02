@@ -43,7 +43,8 @@ def generate_unique_triplets(names: list[str], verbs: list[str], subjects: list[
 
     Returns:
         dict[str, Any]: A dictionary with:
-            - "triplets": a list of n unique triplets (tuples of (name, verb, subject)),
+            - "triplets": a list of n unique triplets (tuples of (name, verb, subject)), without
+              those that share the needle's verb and subject,
             - "needle": one triplet randomly chosen from the list.
 
     Raises:
@@ -70,6 +71,9 @@ def generate_unique_triplets(names: list[str], verbs: list[str], subjects: list[
 
     # Select one random triplet as the needle.
     needle = rng.choice(triplets)
+
+    # "Who {verb} {subject}?" must have a single answer, so drop everyone else it is true for.
+    triplets = [triplet for triplet in triplets if triplet == needle or triplet[1:] != needle[1:]]
     return {"triplets": triplets, "needle": needle}
 
 
@@ -109,7 +113,7 @@ class NeedleHaystackDataset(ProceduralDataset):
                 "source_dataset": DATASET_NAME,
                 "source_index": idx,
                 "question": question,
-                "num_statements": num_statements,
+                "num_statements": len(stack["triplets"]),
                 "difficulty": {
                     "num_statements": (self.config.min_num_statements, self.config.max_num_statements),
                 },
