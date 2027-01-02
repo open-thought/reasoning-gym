@@ -233,6 +233,27 @@ def test_calendar_curriculum():
     assert increased_cfg.offset_upper_bound == 100
 
 
+@pytest.mark.parametrize("year", [2022, 2024])
+def test_weekday_from_first_date_can_be_solved_from_question(year):
+    """Dates after February fall on another weekday in leap years, so the question must say which kind it is"""
+    config = CalendarArithmeticConfig(
+        year=year, tasks=["weekday_of_date_from_first_date"], offset_upper_bound=365, seed=42, size=200
+    )
+
+    for item in CalendarArithmeticDataset(config):
+        question = item["question"]
+        is_leap = "a leap year" in question
+        assert is_leap or "a non-leap year" in question
+
+        # Any real year of that kind that starts on the same weekday gives the answer
+        first_day = re.search("|".join(WEEKDAYS), question).group()
+        month, day = re.search(rf"({'|'.join(calendar.month_name[1:])}) (\d+)(?= be|[?.])", question).groups()
+        starts = [date(y, 1, 1) for y in range(2000, 2100) if calendar.isleap(y) == is_leap]
+        same_start = next(start for start in starts if start.strftime("%A") == first_day)
+        target = datetime.strptime(f"{month} {day} {same_start.year}", "%B %d %Y")
+        assert item["answer"] == target.strftime("%A")
+
+
 def test_count_business_days_dates_match_question():
     config = CalendarArithmeticConfig(tasks=["count_business_days"], seed=0, size=500)
 

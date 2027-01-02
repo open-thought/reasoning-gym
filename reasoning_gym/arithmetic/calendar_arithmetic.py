@@ -207,7 +207,7 @@ class CalendarArithmeticDataset(ProceduralDataset):
         """
         task: Given an hypothetical weekday for January 1, ask what weekday a later date in the year falls on.
         example:
-         "If the first day of the year was a Monday, what day of the week will December 31 be?
+         "If the first day of a non-leap year was a Monday, what day of the week will December 31 be?
           Answer with the weekday's name."
         """
         year = self.config.year
@@ -226,12 +226,15 @@ class CalendarArithmeticDataset(ProceduralDataset):
         answer_index = (first_day_index + delta_days) % 7
         answer_weekday = Weekday(answer_index + 1)
 
+        # Dates after February depend on it, and the question doesn't name the year.
+        year_type = "leap year" if calendar.isleap(year) else "non-leap year"
+
         templates = [
-            f"If the first day of the year was a {first_day}, what day of the week will "
+            f"If the first day of a {year_type} was a {first_day}, what day of the week will "
             f"{target_date.strftime('%B')} {target_date.day} be? ",
-            f"Given that January 1 fell on a {first_day}, which weekday occurs on "
+            f"Given that January 1 of a {year_type} fell on a {first_day}, which weekday occurs on "
             f"{target_date.strftime('%B')} {target_date.day}? ",
-            f"In a year where {first_day} is January 1st, name the weekday of "
+            f"In a {year_type} where {first_day} is January 1st, name the weekday of "
             f"{target_date.strftime('%B')} {target_date.day}. ",
         ]
 
