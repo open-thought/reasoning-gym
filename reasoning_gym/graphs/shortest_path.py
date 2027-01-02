@@ -1,12 +1,19 @@
 """Find the shortest path between a start and end point in a grid"""
 
-from collections import deque
 from dataclasses import dataclass
 from random import Random
 from typing import Any, Optional
 
 from ..coaching import BaseCurriculum, RangeAttributeDefinition
 from ..factory import ProceduralDataset, register_dataset
+
+_DIR_NAMES = ("right", "down", "left", "up")
+_DIR_OFFSETS = {"right": (0, 1), "down": (1, 0), "left": (0, -1), "up": (-1, 0)}
+_CELL_BYTES = bytearray(256)
+_CELL_BYTES[ord("O")] = 0
+_CELL_BYTES[ord("X")] = 1
+_CELL_BYTES[ord("#")] = 2
+_CELL_BYTES[ord("*")] = 0
 
 QUESTION_TEMPLATE = """Your task is to find the shortest path from the start to the destination point in a grid.
 
@@ -76,51 +83,126 @@ class ShortestPathDataset(ProceduralDataset):
 
     def _matrix_to_str(self, matrix: list[list[int]]) -> str:
         """Get a string representation of the matrix"""
-        return "\n".join(" ".join(str(x) for x in row) for row in matrix)
+        return "\n".join(map(" ".join, matrix))
 
     def _get_answer(self, matrix: list[list[str]]) -> list[str]:
-        """Run BFS to find the shortest path"""
-        ROWS, COLS = len(matrix), len(matrix[0])
-        DIRS = [(0, 1, "right"), (1, 0, "down"), (0, -1, "left"), (-1, 0, "up")]
+        """Run flat-buffer BFS with parent-pointer reconstruction to find the shortest path."""
+        rows, cols = len(matrix), len(matrix[0])
+        stride = cols + 2
 
-        start_r, start_c = next((r, c) for r in range(ROWS) for c in range(COLS) if matrix[r][c] == "*")
-        queue = deque([(start_r, start_c, [])])
-        visited = set((start_r, start_c))
+        # Build a 1-cell-padded grid: 0 = open ('O'/'*'), 1 = blocked ('X'), 2 = goal ('#').
+        buf = bytearray(b"\x01" * (stride * (rows + 2)))
+        start_r = start_c = -1
+        off = stride + 1
+        cell_bytes = _CELL_BYTES
+        for r, row in enumerate(matrix):
+            rb = "".join(row).encode("ascii").translate(cell_bytes)
+            buf[off : off + cols] = rb
+            if start_r == -1 and "*" in row:
+                start_r = r
+                start_c = row.index("*")
+            off += stride
 
-        while queue:
-            r, c, path = queue.popleft()
-            for dr, dc, direction in DIRS:
-                new_r, new_c = r + dr, c + dc
-                if 0 <= new_r < ROWS and 0 <= new_c < COLS and (new_r, new_c) not in visited:
-                    new_path = path + [direction]
-                    if matrix[new_r][new_c] == "#":
-                        return new_path
-                    if matrix[new_r][new_c] == "O":
-                        visited.add((new_r, new_c))
-                        queue.append((new_r, new_c, new_path))
+        start_pos = (start_r + 1) * stride + (start_c + 1)
+        # Encode each reached cell's predecessor and incoming direction as (prev_pos << 2) | dir_id.
+        parent = [-1] * len(buf)
+        parent[start_pos] = -2
+        frontier = [start_pos]
+        goal_pos = -1
 
-        return []
+        while frontier and goal_pos == -1:
+            next_frontier: list[int] = []
+            append = next_frontier.append
+            for pos in frontier:
+                base = pos << 2
+
+                npos = pos + 1  # right (0)
+                v = buf[npos]
+                if v == 2:
+                    parent[npos] = base
+                    goal_pos = npos
+                    break
+                if not v:
+                    buf[npos] = 1
+                    parent[npos] = base
+                    append(npos)
+
+                npos = pos + stride  # down (1)
+                v = buf[npos]
+                if v == 2:
+                    parent[npos] = base | 1
+                    goal_pos = npos
+                    break
+                if not v:
+                    buf[npos] = 1
+                    parent[npos] = base | 1
+                    append(npos)
+
+                npos = pos - 1  # left (2)
+                v = buf[npos]
+                if v == 2:
+                    parent[npos] = base | 2
+                    goal_pos = npos
+                    break
+                if not v:
+                    buf[npos] = 1
+                    parent[npos] = base | 2
+                    append(npos)
+
+                npos = pos - stride  # up (3)
+                v = buf[npos]
+                if v == 2:
+                    parent[npos] = base | 3
+                    goal_pos = npos
+                    break
+                if not v:
+                    buf[npos] = 1
+                    parent[npos] = base | 3
+                    append(npos)
+
+            frontier = next_frontier
+
+        if goal_pos == -1:
+            return []
+
+        path: list[str] = []
+        dir_names = _DIR_NAMES
+        cur = goal_pos
+        while cur != start_pos:
+            entry = parent[cur]
+            path.append(dir_names[entry & 3])
+            cur = entry >> 2
+        path.reverse()
+        return path
 
     def _is_valid_path(self, matrix: list[list[str]], path: list[str]) -> bool:
         """Verifies the path goes from * to # without crossing X cells"""
-        ROWS, COLS = len(matrix), len(matrix[0])
-        DIRS = {"right": (0, 1), "down": (1, 0), "left": (0, -1), "up": (-1, 0)}
+        rows, cols = len(matrix), len(matrix[0])
+        dir_offsets = _DIR_OFFSETS
 
-        start_r, start_c = next((r, c) for r in range(ROWS) for c in range(COLS) if matrix[r][c] == "*")
-        end_r, end_c = next((r, c) for r in range(ROWS) for c in range(COLS) if matrix[r][c] == "#")
+        start_r = start_c = end_r = end_c = -1
+        for r, row in enumerate(matrix):
+            for c, cell in enumerate(row):
+                if cell == "*":
+                    start_r, start_c = r, c
+                elif cell == "#":
+                    end_r, end_c = r, c
+            if start_r != -1 and end_r != -1:
+                break
 
         r, c = start_r, start_c
         for direction in path:
-            if direction not in DIRS:
+            offset = dir_offsets.get(direction)
+            if offset is None:
                 return False  # Invalid direction
-            dr, dc = DIRS[direction]
-            r, c = r + dr, c + dc
-            if not (0 <= r < ROWS and 0 <= c < COLS):
+            r += offset[0]
+            c += offset[1]
+            if not (0 <= r < rows and 0 <= c < cols):
                 return False
             if matrix[r][c] == "X":
                 return False
 
-        return (r, c) == (end_r, end_c)
+        return r == end_r and c == end_c
 
     def score_answer(self, answer: Optional[str], entry: dict[str, Any]) -> float:
         """Overwrite this method in derived classes if a single oracle answer is not available."""
@@ -133,16 +215,12 @@ class ShortestPathDataset(ProceduralDataset):
                 return 1.0
 
             matrix = entry["metadata"]["matrix"]
-            answer = answer.split()
-            oracle_answer = oracle_answer.split()
+            answer_tokens = answer.split()
+            oracle_tokens = oracle_answer.split()
 
-            # Path is valid and has the same length as the oracle answer
-            if self._is_valid_path(matrix, answer) and len(answer) == len(oracle_answer):
-                return 1.0
-
-            # Path is valid but has a larger length than the oracle answer
-            elif self._is_valid_path(matrix, answer):
-                return 0.5
+            # Validate path once instead of twice on longer valid paths
+            if self._is_valid_path(matrix, answer_tokens):
+                return 1.0 if len(answer_tokens) == len(oracle_tokens) else 0.5
 
         return 0.0
 
