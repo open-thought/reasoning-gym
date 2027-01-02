@@ -1,5 +1,6 @@
 """Tests for Power Function questions generation"""
 
+import re
 from decimal import Decimal
 
 import pytest
@@ -42,6 +43,16 @@ def test_power_function_dataset_items():
         assert config.min_base <= base <= config.max_base
         assert config.min_exponent <= exponent <= config.max_exponent
         assert solution == pow(base, exponent)
+
+
+def test_power_function_question_matches_answer():
+    """Test that the printed expression evaluates to the stored answer, also for negative bases"""
+    dataset = PowerFunctionDataset(PowerFunctionConfig(seed=42, size=200))
+
+    for item in dataset:
+        expression = re.search(r"Compute (\S+)\. Return", item["question"]).group(1)
+        value = eval(expression.replace("^", "**"))  # ** binds tighter than unary minus, like ^ in maths
+        assert dataset.score_answer(f"{value:.2e}", item) == 1.0, expression
 
 
 def test_power_function_dataset_iteration():
