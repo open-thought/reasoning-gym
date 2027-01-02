@@ -35,6 +35,16 @@ def test_string_synthesis_dataset_deterministic():
         assert dataset1[i] == dataset2[i]
 
 
+def test_string_synthesis_restarts_from_rule_1():
+    """The prompt must say that the rules restart from rule 1, which changes the answer"""
+    dataset = StringSynthesisDataset(StringSynthesisConfig(min_initial_blocks=2, max_initial_blocks=2, size=1, seed=42))
+    item = dataset[0]
+
+    assert "restart the process from rule 1" in item["question"]
+    # Rule 1 twice. Going on to rule 2 after the first time would give 0 0 1 0 0 0 1 1 0.
+    assert item["answer"] == "0 0 0 2 0 0 0 0 0"
+
+
 def test_string_synthesis_dataset_items():
     """Test basic properties of generated items"""
     config = StringSynthesisConfig(min_initial_blocks=1, max_initial_blocks=3, size=10, seed=42)
