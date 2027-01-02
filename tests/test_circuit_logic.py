@@ -54,6 +54,7 @@ def test_circuit_logic_items():
 
         # Verify metadata contents
         metadata = item["metadata"]
+        assert metadata["source_index"] == i
         assert "expression" in metadata
         assert "assignments" in metadata
         assert "final_gate" in metadata

@@ -124,6 +124,7 @@ class CircuitLogicDataset(ProceduralDataset):
         num_terms = rng.randint(self.config.min_terms, self.config.max_terms)
         return self._generate_circuit(
             rng=rng,
+            idx=idx,
             num_terms=num_terms,
             min_inputs=self.config.min_inputs,
             max_inputs=self.config.max_inputs,
@@ -132,7 +133,14 @@ class CircuitLogicDataset(ProceduralDataset):
         )
 
     def _generate_circuit(
-        self, rng: Random, num_terms: int, min_inputs: int, max_inputs: int, neg_prob: float, allow_reuse: bool
+        self,
+        rng: Random,
+        idx: int,
+        num_terms: int,
+        min_inputs: int,
+        max_inputs: int,
+        neg_prob: float,
+        allow_reuse: bool,
     ) -> dict[str, Any]:
         """
         Generate circuit logic (ASCII drawing + expression + evaluation)
@@ -265,9 +273,8 @@ class CircuitLogicDataset(ProceduralDataset):
             y += 1
 
         x = input_width
-        for idx, inp in enumerate(inputs_list):
-            y = idx
-            length = len(inputs_list) * 2 - 1 - (idx * 2)
+        for y in range(len(inputs_list)):
+            length = len(inputs_list) * 2 - 1 - (y * 2)
             _matrix_put(matrix, height, width, x, y, _repeat(HORIZ, length) + LDOWN, "RIGHT")
 
         num = 0
