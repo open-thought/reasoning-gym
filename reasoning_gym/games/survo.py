@@ -66,7 +66,7 @@ class SurvoDataset(ProceduralDataset):
         return item
 
     def __getitem__(self, idx: int) -> dict:
-        rng = Random(self.config.seed + idx)
+        rng = Random(self.seed + idx)
 
         board_size = rng.randint(self.config.min_board_size, self.config.max_board_size)
         num_empty = rng.randint(self.config.min_empty, self.config.max_empty)
@@ -161,14 +161,13 @@ class SurvoDataset(ProceduralDataset):
     def _parse_grid(self, answer: str) -> list[list[int]]:
         grid = []
         for line in answer.strip().split("\n"):
-            row = []
-            for c in line.strip().split():
-                try:
-                    row.append(int(c))
-                except ValueError:
-                    continue  # Ignore non-integer values
-            if row:
-                grid.append(row)
+            try:
+                row = [int(c) for c in line.strip().split()]
+            except ValueError:
+                return []
+            if not row:
+                return []
+            grid.append(row)
         return grid
 
 

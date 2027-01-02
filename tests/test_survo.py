@@ -174,3 +174,24 @@ def test_survo_scores_alternative_completions():
     assert ds.score_answer("4 4 3 9\n2 2 4 10\n5 6 7 18\n11 12 14 37", entry) == 0.0
     # Correct candidates and sums, but changed clues.
     assert ds.score_answer("4 2 4 10\n2 4 3 9\n5 6 7 18\n11 12 14 37", entry) == 0.0
+
+
+def test_survo_default_unseeded_config():
+    """SurvoDataset should work when config.seed is None (the default)."""
+    ds = SurvoDataset(SurvoConfig(size=3))
+    assert len(ds) == 3
+    for idx in range(len(ds)):
+        item = ds[idx]
+        assert ds.score_answer(item["answer"], item) == 1.0
+
+
+def test_survo_rejects_non_integer_tokens_and_blank_lines():
+    """Corrupted rows containing non-integer tokens or blank lines should score 0.0."""
+    ds = SurvoDataset(SurvoConfig(seed=42, size=1, min_board_size=4, max_board_size=4, min_empty=3, max_empty=3))
+    item = ds[0]
+    lines = item["answer"].splitlines()
+
+    assert ds.score_answer(item["answer"] + "\n", ds[0]) == 1.0
+    assert ds.score_answer("\n".join("1.5 " + line for line in lines), item) == 0.0
+    assert ds.score_answer("\n".join("noise " + line + " extra" for line in lines), item) == 0.0
+    assert ds.score_answer("\n\n".join(lines), item) == 0.0
