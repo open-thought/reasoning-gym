@@ -57,26 +57,17 @@ class ReversePlayer(Player):
 
     def puzzle_to_string(self, matrix=None):
         matrix = matrix if matrix is not None else self.game.puzzle
-        height, width = len(matrix), len(matrix[0])
-        ss = ""
+        height = len(matrix)
+        rows = []
         for h in range(height):
-            for w in range(width):
-                if matrix[h, w]:
-                    ss = ss + str(matrix[h, w]) + " "
-                else:
-                    ss = ss + "F" + " "
-            ss = ss + " " + "\n"
-        ss = ss + "\n"
-        return ss
+            row = matrix[h]
+            rows.append(" ".join(str(cell) if cell else "F" for cell in row) + " \n")
+        return "".join(rows) + "\n"
 
     def get_state(self):
-        state = ""
-        height, width = len(self.game.puzzle), len(self.game.puzzle[0])
-        for row in range(height):
-            for col in range(width):
-                if self.game.puzzle[row, col]:
-                    state += str(self.game.puzzle[row, col])
-        return state
+        puzzle = self.game.puzzle
+        height = len(puzzle)
+        return "".join(str(cell) for row in range(height) for cell in puzzle[row] if cell)
 
     def update(self, puzzle_size):
         height, width = puzzle_size
