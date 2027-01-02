@@ -169,7 +169,8 @@ class DecimalArithmeticDataset(ProceduralDataset):
         # Create a deterministic RNG from base seed and index.
         rng: Random = Random(self.seed + idx if self.seed is not None else None)
         with localcontext() as ctx:
-            ctx.prec = self.config.precision
+            # Extra digits keep rounding errors of intermediate results out of the answer
+            ctx.prec = self.config.precision + 20
 
             terms = rng.randint(self.config.min_terms, self.config.max_terms)
 
@@ -182,6 +183,11 @@ class DecimalArithmeticDataset(ProceduralDataset):
             # Remove the trailing " = ?" to obtain the pure arithmetic expression.
             expr: str = problem_str.replace(" = ?", "").strip()
             answer: Decimal = evaluate_expression(expr)
+
+            # Round once, as the question asks
+            ctx.prec = self.config.precision
+            ctx.rounding = ROUND_HALF_UP
+            answer = +answer
 
         problem_str = (
             f"Please solve this problem to a maximum of {str(self.config.precision)} significant digits, rounding up from the half. Only reply with the final value.\n"
