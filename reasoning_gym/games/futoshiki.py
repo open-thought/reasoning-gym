@@ -11,6 +11,279 @@ from ..factory import ProceduralDataset, register_dataset
 
 DATASET_NAME = "futoshiki"
 
+# Precomputed bitmask lookup tables (bit i represents value i + 1)
+_POPCOUNT = tuple(bin(m).count("1") for m in range(512))
+_LSB_VAL = tuple((m & -m).bit_length() if m else 0 for m in range(512))
+_MSB_VAL = tuple(m.bit_length() if m else 0 for m in range(512))
+_BIT_TO_VAL = {1 << i: i + 1 for i in range(16)}
+_MIN_MASK = tuple(((1 << 16) - 1) if k <= 1 else (((1 << 16) - 1) ^ ((1 << (k - 1)) - 1)) for k in range(18))
+_MAX_MASK = tuple(0 if k <= 0 else ((1 << k) - 1 if k < 16 else ((1 << 16) - 1)) for k in range(18))
+
+
+def _build_board_tables(
+    size: int,
+) -> tuple[
+    tuple[tuple[int, ...], ...], tuple[tuple[int, ...], ...], tuple[tuple[int, ...], ...], tuple[tuple[int, int], ...]
+]:
+    n2 = size * size
+    peers: list[tuple[int, ...]] = []
+    cell_rc: list[tuple[int, int]] = []
+    for idx in range(n2):
+        r, c = divmod(idx, size)
+        cell_rc.append((r, c))
+        row_base = r * size
+        p = [row_base + cc for cc in range(size) if cc != c]
+        p.extend(rr * size + c for rr in range(size) if rr != r)
+        peers.append(tuple(p))
+    rows = tuple(tuple(r * size + c for c in range(size)) for r in range(size))
+    cols = tuple(tuple(r * size + c for r in range(size)) for c in range(size))
+    return tuple(peers), rows, cols, tuple(cell_rc)
+
+
+_BOARD_TABLES: dict[
+    int,
+    tuple[
+        tuple[tuple[int, ...], ...],
+        tuple[tuple[int, ...], ...],
+        tuple[tuple[int, ...], ...],
+        tuple[tuple[int, int], ...],
+    ],
+] = {n: _build_board_tables(n) for n in range(4, 10)}
+
+
+def _get_board_tables(
+    size: int,
+) -> tuple[
+    tuple[tuple[int, ...], ...], tuple[tuple[int, ...], ...], tuple[tuple[int, ...], ...], tuple[tuple[int, int], ...]
+]:
+    tables = _BOARD_TABLES.get(size)
+    if tables is None:
+        tables = _build_board_tables(size)
+        _BOARD_TABLES[size] = tables
+    return tables
+
+
+def _compile_constraints(
+    size: int, constraints: dict[tuple[tuple[int, int], tuple[int, int]], str]
+) -> tuple[list[list[int]], list[list[int]], list[tuple[int, int]]]:
+    n2 = size * size
+    less_adj: list[list[int]] = [[] for _ in range(n2)]
+    greater_adj: list[list[int]] = [[] for _ in range(n2)]
+    edges: list[tuple[int, int]] = []
+    for ((r1, c1), (r2, c2)), rel in constraints.items():
+        u = r1 * size + c1
+        v = r2 * size + c2
+        if rel == "<":
+            less_adj[u].append(v)
+            greater_adj[v].append(u)
+            edges.append((u, v))
+        elif rel == ">":
+            less_adj[v].append(u)
+            greater_adj[u].append(v)
+            edges.append((v, u))
+    return less_adj, greater_adj, edges
+
+
+def _propagate(
+    st: list[int],
+    q: list[int],
+    dr: int,
+    dc: int,
+    peers: tuple[tuple[int, ...], ...],
+    rows: tuple[tuple[int, ...], ...],
+    cols: tuple[tuple[int, ...], ...],
+    cell_rc: tuple[tuple[int, int], ...],
+    less_adj: list[list[int]],
+    greater_adj: list[list[int]],
+    edges: list[tuple[int, int]],
+    all_mask: int,
+) -> tuple[int, int] | None:
+    lsb_val = _LSB_VAL
+    msb_val = _MSB_VAL
+    min_mask = _MIN_MASK
+    max_mask = _MAX_MASK
+    while True:
+        while q:
+            u = q.pop()
+            bit = st[u]
+            if bit == 0:
+                return None
+            ur, uc = cell_rc[u]
+            dr |= 1 << ur
+            dc |= 1 << uc
+            for p in peers[u]:
+                m = st[p]
+                if m & bit:
+                    m ^= bit
+                    if m == 0:
+                        return None
+                    st[p] = m
+                    if (m & (m - 1)) == 0:
+                        q.append(p)
+                    else:
+                        pr, pc = cell_rc[p]
+                        dr |= 1 << pr
+                        dc |= 1 << pc
+            if less_adj[u]:
+                mn = min_mask[lsb_val[bit] + 1]
+                for v in less_adj[u]:
+                    m = st[v]
+                    nm = m & mn
+                    if nm != m:
+                        if nm == 0:
+                            return None
+                        st[v] = nm
+                        vr, vc = cell_rc[v]
+                        dr |= 1 << vr
+                        dc |= 1 << vc
+                        if (nm & (nm - 1)) == 0:
+                            q.append(v)
+            if greater_adj[u]:
+                mx = max_mask[msb_val[bit] - 1]
+                for v in greater_adj[u]:
+                    m = st[v]
+                    nm = m & mx
+                    if nm != m:
+                        if nm == 0:
+                            return None
+                        st[v] = nm
+                        vr, vc = cell_rc[v]
+                        dr |= 1 << vr
+                        dc |= 1 << vc
+                        if (nm & (nm - 1)) == 0:
+                            q.append(v)
+
+        if not edges:
+            new_q = False
+            while dr:
+                rb_bit = dr & -dr
+                dr ^= rb_bit
+                unit = rows[rb_bit.bit_length() - 1]
+                once = 0
+                twice = 0
+                for c_idx in unit:
+                    m = st[c_idx]
+                    twice |= once & m
+                    once |= m
+                if once != all_mask:
+                    return None
+                unique = once ^ twice
+                if unique:
+                    for c_idx in unit:
+                        u = st[c_idx] & unique
+                        if u:
+                            if u & (u - 1):
+                                return None
+                            if st[c_idx] != u:
+                                st[c_idx] = u
+                                q.append(c_idx)
+                                new_q = True
+            while dc:
+                cb_bit = dc & -dc
+                dc ^= cb_bit
+                unit = cols[cb_bit.bit_length() - 1]
+                once = 0
+                twice = 0
+                for c_idx in unit:
+                    m = st[c_idx]
+                    twice |= once & m
+                    once |= m
+                if once != all_mask:
+                    return None
+                unique = once ^ twice
+                if unique:
+                    for c_idx in unit:
+                        u = st[c_idx] & unique
+                        if u:
+                            if u & (u - 1):
+                                return None
+                            if st[c_idx] != u:
+                                st[c_idx] = u
+                                q.append(c_idx)
+                                new_q = True
+            if not new_q:
+                return (dr, dc)
+        else:
+            changed = False
+            for lo, hi in edges:
+                mlo = st[lo]
+                mhi = st[hi]
+                mn = min_mask[lsb_val[mlo] + 1]
+                nm = mhi & mn
+                if nm != mhi:
+                    if nm == 0:
+                        return None
+                    st[hi] = nm
+                    changed = True
+                    vr, vc = cell_rc[hi]
+                    dr |= 1 << vr
+                    dc |= 1 << vc
+                    if (nm & (nm - 1)) == 0:
+                        q.append(hi)
+                    mhi = nm
+                mx = max_mask[msb_val[mhi] - 1]
+                nm = mlo & mx
+                if nm != mlo:
+                    if nm == 0:
+                        return None
+                    st[lo] = nm
+                    changed = True
+                    vr, vc = cell_rc[lo]
+                    dr |= 1 << vr
+                    dc |= 1 << vc
+                    if (nm & (nm - 1)) == 0:
+                        q.append(lo)
+            if q:
+                continue
+            while dr:
+                rb_bit = dr & -dr
+                dr ^= rb_bit
+                unit = rows[rb_bit.bit_length() - 1]
+                once = 0
+                twice = 0
+                for c_idx in unit:
+                    m = st[c_idx]
+                    twice |= once & m
+                    once |= m
+                if once != all_mask:
+                    return None
+                unique = once ^ twice
+                if unique:
+                    for c_idx in unit:
+                        u = st[c_idx] & unique
+                        if u:
+                            if u & (u - 1):
+                                return None
+                            if st[c_idx] != u:
+                                st[c_idx] = u
+                                q.append(c_idx)
+                                changed = True
+            while dc:
+                cb_bit = dc & -dc
+                dc ^= cb_bit
+                unit = cols[cb_bit.bit_length() - 1]
+                once = 0
+                twice = 0
+                for c_idx in unit:
+                    m = st[c_idx]
+                    twice |= once & m
+                    once |= m
+                if once != all_mask:
+                    return None
+                unique = once ^ twice
+                if unique:
+                    for c_idx in unit:
+                        u = st[c_idx] & unique
+                        if u:
+                            if u & (u - 1):
+                                return None
+                            if st[c_idx] != u:
+                                st[c_idx] = u
+                                q.append(c_idx)
+                                changed = True
+            if not changed and not q:
+                return (dr, dc)
+
 
 @dataclass
 class FutoshikiConfig:
@@ -112,38 +385,17 @@ class FutoshikiDataset(ProceduralDataset):
             return str(val) if val != 0 else "_"
 
         # Helper to look up constraints between two adjacent cells
-        # Ensures the first tuple is always the “lesser” in row-major order
-        # If order is reversed in the dict, invert the constraint
-        def get_constraint(r1, c1, r2, c2) -> Optional[str]:
-            if (r1, c1) == (r2, c2):
-                return None
-            if (r1, c1) < (r2, c2):
-                key = ((r1, c1), (r2, c2))
-                sign = constraints.get(key)
-                if sign == ">":  # first is bigger
-                    if r1 == r2:  # horizontal
-                        return ">"
-                    else:  # vertical
-                        return "\u2228"
-                elif sign == "<":  # first is smaller
-                    if r1 == r2:  # horizontal
-                        return "<"
-                    else:
-                        return "\u2227"
-            else:
-                # reversed order in the dictionary -> invert the sign
-                key = ((r2, c2), (r1, c1))
-                sign = constraints.get(key)
-                if sign == ">":
-                    if r1 == r2:
-                        return "<"
-                    else:
-                        return "\u2227"
-                elif sign == "<":
-                    if r1 == r2:
-                        return ">"
-                    else:
-                        return "\u2228"
+        def get_constraint(r1: int, c1: int, r2: int, c2: int) -> Optional[str]:
+            sign = constraints.get(((r1, c1), (r2, c2)))
+            if sign is not None:
+                if r1 == r2:
+                    return sign
+                return "\u2228" if sign == ">" else "\u2227"
+            sign = constraints.get(((r2, c2), (r1, c1)))
+            if sign is not None:
+                if r1 == r2:
+                    return ">" if sign == "<" else "<"
+                return "\u2227" if sign == ">" else "\u2228"
             return None
 
         lines = []
@@ -306,48 +558,60 @@ class FutoshikiDataset(ProceduralDataset):
                     for cc in range(c + 1, len(working_grid)):
                         if working_grid[r][cc] != 0:
                             continue
-                        # Check if r, c shares a candidate pair with r, cc (maybe subset, not exact candidate set match)
-                        r_c_pairs = itertools.permutations(candidates[r][c], 2)
-                        r_cc_pairs = itertools.permutations(candidates[r][cc], 2)
+                        cand_rc = candidates[r][c]
+                        cand_rcc = candidates[r][cc]
+                        if len(cand_rc) < 2 or len(cand_rcc) < 2:
+                            continue
+                        r_c_pairs = tuple(itertools.permutations(cand_rc, 2))
+                        r_cc_pairs = set(itertools.permutations(cand_rcc, 2))
                         for pair in r_c_pairs:
                             if pair not in r_cc_pairs:
                                 continue
                             otherwise_unique = True
-                            # If this pair occurs elsewhere in the row, skip
                             for ccc in range(len(working_grid)):
                                 if ccc in (c, cc):
                                     continue
-                                if pair in itertools.permutations(candidates[r][ccc], 2):
+                                other = candidates[r][ccc]
+                                if pair[0] in other and pair[1] in other:
                                     otherwise_unique = False
                                     break
                             if not otherwise_unique:
                                 continue
-                            # Found a hidden pair, remove all other candidates from these two cells
-                            candidates[r][c] = set(pair)
-                            candidates[r][cc] = set(pair)
+                            new_set = set(pair)
+                            if candidates[r][c] != new_set or candidates[r][cc] != new_set:
+                                candidates[r][c] = set(new_set)
+                                candidates[r][cc] = new_set
+                                progress = True
+                            break
 
                     for rr in range(r + 1, len(working_grid)):
                         if working_grid[rr][c] != 0:
                             continue
-                        # Check if r, c shares a candidate pair with rr, c (maybe subset, not exact candidate set match)
-                        r_c_pairs = itertools.permutations(candidates[r][c], 2)
-                        rr_c_pairs = itertools.permutations(candidates[rr][c], 2)
+                        cand_rc = candidates[r][c]
+                        cand_rrc = candidates[rr][c]
+                        if len(cand_rc) < 2 or len(cand_rrc) < 2:
+                            continue
+                        r_c_pairs = tuple(itertools.permutations(cand_rc, 2))
+                        rr_c_pairs = set(itertools.permutations(cand_rrc, 2))
                         for pair in r_c_pairs:
                             if pair not in rr_c_pairs:
                                 continue
                             otherwise_unique = True
-                            # If this pair occurs elsewhere in the col, skip
                             for rrr in range(len(working_grid)):
                                 if rrr in (r, rr):
                                     continue
-                                if pair in itertools.permutations(candidates[rrr][c], 2):
+                                other = candidates[rrr][c]
+                                if pair[0] in other and pair[1] in other:
                                     otherwise_unique = False
                                     break
                             if not otherwise_unique:
                                 continue
-                            # Found a hidden pair, remove all other candidates from these two cells
-                            candidates[r][c] = set(pair)
-                            candidates[rr][c] = set(pair)
+                            new_set = set(pair)
+                            if candidates[r][c] != new_set or candidates[rr][c] != new_set:
+                                candidates[r][c] = set(new_set)
+                                candidates[rr][c] = new_set
+                                progress = True
+                            break
 
             _update_grid()
 
@@ -418,42 +682,99 @@ class FutoshikiDataset(ProceduralDataset):
         constraints: dict[tuple[tuple[int, int], tuple[int, int]], str],
     ) -> list[list[int]] | None:
         """
-        Backtracking Futoshiki solver. Used to verify generated puzzles.
-        Applies logical rules first then backtracks to fill gaps.
+        Backtracking Futoshiki solver using bitmasks and constraint propagation.
         Return solved grid, or None if unsolvable.
         """
-
-        grid, candidates = self._solve_logical(grid, constraints)
-
         size = len(grid)
-        empty_cell = None
+        n2 = size * size
+        all_mask = (1 << size) - 1
+        last_bit = 1 << (size - 1)
+        peers, rows, cols, cell_rc = _get_board_tables(size)
+        popcount = _POPCOUNT
+        bit_to_val = _BIT_TO_VAL
+        less_adj, greater_adj, edges = _compile_constraints(size, constraints)
 
-        # Find first empty cell
+        cands = [all_mask] * n2
+        queue: list[int] = []
+        dirty_rows = 0
+        dirty_cols = 0
         for r in range(size):
+            row = grid[r]
+            rb = r * size
             for c in range(size):
-                if grid[r][c] == 0:
-                    empty_cell = (r, c)
-                    break
-            if empty_cell:
-                break
+                i = rb + c
+                val = row[c]
+                if val != 0:
+                    cands[i] = 1 << (val - 1)
+                    queue.append(i)
+                else:
+                    dirty_rows |= 1 << r
+                    dirty_cols |= 1 << c
 
-        # If no empty cell, solution is complete
-        if not empty_cell:
-            return copy.deepcopy(grid)
+        for u in range(n2):
+            m = cands[u]
+            if less_adj[u]:
+                m &= all_mask ^ last_bit
+            if greater_adj[u]:
+                m &= all_mask ^ 1
+            if m == 0:
+                return None
+            cands[u] = m
+            if (m & (m - 1)) == 0 and grid[u // size][u % size] == 0:
+                queue.append(u)
 
-        r, c = empty_cell
-        for val in range(1, size + 1):
-            if val not in candidates[r][c]:
-                continue
-            if self._is_valid(grid, r, c, val, constraints):
-                grid[r][c] = val
-                solution = self._solve(grid, constraints)
-                if solution is not None:
-                    grid[r][c] = 0
-                    return solution
-                grid[r][c] = 0
+        res = _propagate(
+            cands, queue, dirty_rows, dirty_cols, peers, rows, cols, cell_rc, less_adj, greater_adj, edges, all_mask
+        )
+        if res is None:
+            return None
+        dirty_rows, dirty_cols = res
 
-        return None
+        def backtrack(st: list[int], dr: int, dc: int) -> list[list[int]] | None:
+            best_idx = -1
+            best_cnt = size + 1
+            for i in range(n2):
+                m = st[i]
+                if m & (m - 1):
+                    cnt = popcount[m]
+                    if cnt < best_cnt:
+                        best_cnt = cnt
+                        best_idx = i
+                        if cnt == 2:
+                            break
+            if best_idx == -1:
+                return [[bit_to_val[st[r * size + c]] for c in range(size)] for r in range(size)]
+
+            br, bc = cell_rc[best_idx]
+            b_rbit = 1 << br
+            b_cbit = 1 << bc
+            rem = st[best_idx]
+            while rem:
+                bit = rem & -rem
+                rem ^= bit
+                nxt = st[:]
+                nxt[best_idx] = bit
+                r2 = _propagate(
+                    nxt,
+                    [best_idx],
+                    dr | b_rbit,
+                    dc | b_cbit,
+                    peers,
+                    rows,
+                    cols,
+                    cell_rc,
+                    less_adj,
+                    greater_adj,
+                    edges,
+                    all_mask,
+                )
+                if r2 is not None:
+                    sol = backtrack(nxt, r2[0], r2[1])
+                    if sol is not None:
+                        return sol
+            return None
+
+        return backtrack(cands, dirty_rows, dirty_cols)
 
     def _is_valid(
         self,
@@ -466,25 +787,19 @@ class FutoshikiDataset(ProceduralDataset):
         """Check row, col, and inequality constraints for placing val in grid[row][col]."""
         size = len(grid)
 
-        # Row or column conflict?
         if val in grid[row]:
             return False
         for r in range(size):
             if grid[r][col] == val:
                 return False
 
-        # Temporarily place the val and check constraints
         original_val = grid[row][col]
         grid[row][col] = val
-
-        # Check all constraints involving this cell
         for ((r1, c1), (r2, c2)), rel in constraints.items():
             v1 = grid[r1][c1]
             v2 = grid[r2][c2]
-            # If either is 0, skip
             if v1 == 0 or v2 == 0:
                 continue
-            # If relation is '<', v1 < v2 must hold
             if rel == "<":
                 if not (v1 < v2):
                     grid[row][col] = original_val
@@ -502,31 +817,41 @@ class FutoshikiDataset(ProceduralDataset):
         Generates a random valid completed Futoshiki solution with numbers 1..size.
         Ensures each row and column has unique numbers.
         """
-        # Fill row by row with a random permutation, ensuring no column conflicts. Use backtracking
         grid = [[0] * size for _ in range(size)]
+        col_masks = [0] * size
+        all_mask = (1 << size) - 1
 
-        def backtrack(r):
-            if r == size:
-                return True
+        for r in range(size):
             nums = list(range(1, size + 1))
             rng.shuffle(nums)
-            for permutation in itertools.permutations(nums):
-                # Place row if columns are valid
-                valid = True
-                for c in range(size):
-                    if any(grid[rr][c] == permutation[c] for rr in range(r)):
-                        valid = False
-                        break
-                if valid:
-                    grid[r] = list(permutation)
-                    if backtrack(r + 1):
-                        return True
-            return False
+            if r == 0:
+                row = nums
+                for c, val in enumerate(row):
+                    col_masks[c] = 1 << (val - 1)
+                grid[0] = row
+                continue
 
-        if backtrack(0):
-            return grid
+            row = [0] * size
 
-        raise ValueError("Could not generate a random solution.")
+            def place_row(col: int, avail_mask: int) -> bool:
+                if col == size:
+                    return True
+                cm = col_masks[col]
+                for val in nums:
+                    bit = 1 << (val - 1)
+                    if (avail_mask & bit) and not (cm & bit):
+                        row[col] = val
+                        col_masks[col] = cm | bit
+                        if place_row(col + 1, avail_mask ^ bit):
+                            return True
+                        col_masks[col] = cm
+                return False
+
+            if not place_row(0, all_mask):
+                raise ValueError("Could not generate a random solution.")
+            grid[r] = row
+
+        return grid
 
     def _generate_random_constraints(
         self, solution: list[list[int]], difficulty: int, rng: Random
@@ -559,28 +884,207 @@ class FutoshikiDataset(ProceduralDataset):
                             constraints[((r, c), (r + 1, c))] = ">"
         return constraints
 
+    def _has_alternative_solution(
+        self,
+        grid: list[list[int]],
+        size: int,
+        row_used: list[int],
+        col_used: list[int],
+        less_adj: list[list[int]],
+        greater_adj: list[list[int]],
+        edges: list[tuple[int, int]],
+        idx: int,
+        saved_bit: int,
+    ) -> bool:
+        """
+        Return True iff `grid` (a subset of a valid solution with cell `idx` blanked
+        and its original value `saved_bit` forbidden at `idx`) admits any solution.
+        """
+        n2 = size * size
+        all_mask = (1 << size) - 1
+        last_bit = 1 << (size - 1)
+        peers, rows, cols, cell_rc = _get_board_tables(size)
+        popcount = _POPCOUNT
+
+        idx_r, idx_c = cell_rc[idx]
+        cands = [0] * n2
+        q: list[int] = []
+        dirty_rows = 0
+        dirty_cols = 0
+        for r in range(size):
+            ru = row_used[r] ^ saved_bit if r == idx_r else row_used[r]
+            rb = r * size
+            row = grid[r]
+            for c in range(size):
+                i = rb + c
+                val = row[c]
+                if val != 0:
+                    cands[i] = 1 << (val - 1)
+                    q.append(i)
+                else:
+                    cu = col_used[c] ^ saved_bit if c == idx_c else col_used[c]
+                    m = all_mask & ~(ru | cu)
+                    if i == idx:
+                        m &= ~saved_bit
+                    if less_adj[i]:
+                        m &= all_mask ^ last_bit
+                    if greater_adj[i]:
+                        m &= all_mask ^ 1
+                    if m == 0:
+                        return False
+                    cands[i] = m
+                    if (m & (m - 1)) == 0:
+                        q.append(i)
+                    else:
+                        dirty_rows |= 1 << r
+                        dirty_cols |= 1 << c
+
+        res = _propagate(
+            cands, q, dirty_rows, dirty_cols, peers, rows, cols, cell_rc, less_adj, greater_adj, edges, all_mask
+        )
+        if res is None:
+            return False
+        dirty_rows, dirty_cols = res
+
+        def dfs(st: list[int], dr: int, dc: int) -> bool:
+            best_idx = -1
+            best_cnt = size + 1
+            for i in range(n2):
+                m = st[i]
+                if m & (m - 1):
+                    cnt = popcount[m]
+                    if cnt < best_cnt:
+                        best_cnt = cnt
+                        best_idx = i
+                        if cnt == 2:
+                            break
+            if best_idx == -1:
+                return True
+            br, bc = cell_rc[best_idx]
+            b_rbit = 1 << br
+            b_cbit = 1 << bc
+            rem = st[best_idx]
+            while rem:
+                bit = rem & -rem
+                rem ^= bit
+                nxt = st[:]
+                nxt[best_idx] = bit
+                r2 = _propagate(
+                    nxt,
+                    [best_idx],
+                    dr | b_rbit,
+                    dc | b_cbit,
+                    peers,
+                    rows,
+                    cols,
+                    cell_rc,
+                    less_adj,
+                    greater_adj,
+                    edges,
+                    all_mask,
+                )
+                if r2 is not None and dfs(nxt, r2[0], r2[1]):
+                    return True
+            return False
+
+        return dfs(cands, dirty_rows, dirty_cols)
+
     def count_solutions(self, grid, constraints, limit=2) -> int:
+        if limit <= 0:
+            return 0
         size = len(grid)
+        n2 = size * size
+        all_mask = (1 << size) - 1
+        last_bit = 1 << (size - 1)
+        peers, rows, cols, cell_rc = _get_board_tables(size)
+        popcount = _POPCOUNT
+        less_adj, greater_adj, edges = _compile_constraints(size, constraints)
+
+        cands = [all_mask] * n2
+        queue: list[int] = []
+        dirty_rows = 0
+        dirty_cols = 0
+        for r in range(size):
+            row = grid[r]
+            rb = r * size
+            for c in range(size):
+                i = rb + c
+                val = row[c]
+                if val != 0:
+                    cands[i] = 1 << (val - 1)
+                    queue.append(i)
+                else:
+                    dirty_rows |= 1 << r
+                    dirty_cols |= 1 << c
+
+        for u in range(n2):
+            m = cands[u]
+            if less_adj[u]:
+                m &= all_mask ^ last_bit
+            if greater_adj[u]:
+                m &= all_mask ^ 1
+            if m == 0:
+                return 0
+            cands[u] = m
+            if (m & (m - 1)) == 0 and grid[u // size][u % size] == 0:
+                queue.append(u)
+
+        res = _propagate(
+            cands, queue, dirty_rows, dirty_cols, peers, rows, cols, cell_rc, less_adj, greater_adj, edges, all_mask
+        )
+        if res is None:
+            return 0
+        dirty_rows, dirty_cols = res
+
         count = 0
 
-        def backtrack():
+        def backtrack(st: list[int], dr: int, dc: int) -> None:
             nonlocal count
-            # Early exit if limit reached
             if count >= limit:
                 return
-            # Find the next empty cell
-            for r in range(size):
-                for c in range(size):
-                    if grid[r][c] == 0:
-                        for val in range(1, size + 1):
-                            if self._is_valid(grid, r, c, val, constraints):
-                                grid[r][c] = val
-                                backtrack()
-                                grid[r][c] = 0
+            best_idx = -1
+            best_cnt = size + 1
+            for i in range(n2):
+                m = st[i]
+                if m & (m - 1):
+                    cnt = popcount[m]
+                    if cnt < best_cnt:
+                        best_cnt = cnt
+                        best_idx = i
+                        if cnt == 2:
+                            break
+            if best_idx == -1:
+                count += 1
+                return
+            br, bc = cell_rc[best_idx]
+            b_rbit = 1 << br
+            b_cbit = 1 << bc
+            rem = st[best_idx]
+            while rem:
+                bit = rem & -rem
+                rem ^= bit
+                nxt = st[:]
+                nxt[best_idx] = bit
+                r2 = _propagate(
+                    nxt,
+                    [best_idx],
+                    dr | b_rbit,
+                    dc | b_cbit,
+                    peers,
+                    rows,
+                    cols,
+                    cell_rc,
+                    less_adj,
+                    greater_adj,
+                    edges,
+                    all_mask,
+                )
+                if r2 is not None:
+                    backtrack(nxt, r2[0], r2[1])
+                    if count >= limit:
                         return
-            count += 1
 
-        backtrack()
+        backtrack(cands, dirty_rows, dirty_cols)
         return count
 
     def _remove_clues(
@@ -594,39 +1098,80 @@ class FutoshikiDataset(ProceduralDataset):
         We remove in random order until we reach our target, or can't without losing uniqueness.
         """
         size = len(grid)
+        n2 = size * size
+        all_mask = (1 << size) - 1
         fill_fraction = 0.1
-        target_filled = int(fill_fraction * (size * size))
+        target_filled = int(fill_fraction * n2)
+
+        less_adj: list[list[int]] = [[] for _ in range(n2)]
+        greater_adj: list[list[int]] = [[] for _ in range(n2)]
+        edges: list[tuple[int, int]] = []
+        for ((r1, c1), (r2, c2)), rel in constraints.items():
+            u = r1 * size + c1
+            v = r2 * size + c2
+            if rel == "<":
+                less_adj[u].append(v)
+                greater_adj[v].append(u)
+                edges.append((u, v))
+            elif rel == ">":
+                less_adj[v].append(u)
+                greater_adj[u].append(v)
+                edges.append((v, u))
+
+        row_used = [0] * size
+        col_used = [0] * size
+        for r in range(size):
+            row = grid[r]
+            for c in range(size):
+                bit = 1 << (row[c] - 1)
+                row_used[r] |= bit
+                col_used[c] |= bit
 
         coords = [(r, c) for r in range(size) for c in range(size)]
         rng.shuffle(coords)
+        filled = n2
+        min_mask = _MIN_MASK
+        max_mask = _MAX_MASK
 
-        def _count_filled_cells(g):
-            return sum(g[r][c] != 0 for r in range(size) for c in range(size))
-
-        def _try_remove():
+        def _try_remove() -> None:
+            nonlocal filled
             for r, c in coords:
-                if _count_filled_cells(grid) <= target_filled:
+                if filled <= target_filled:
                     break  # Removal target hit
 
                 saved = grid[r][c]
                 if saved == 0:
                     continue
-                # Try remove
+                idx = r * size + c
+                saved_bit = 1 << (saved - 1)
                 grid[r][c] = 0
 
-                # Check if unsolvable
-                sol = self._solve(copy.deepcopy(grid), constraints)
-                if sol is None:
-                    grid[r][c] = saved
-                    continue
-                # Check if not unique
-                if self.count_solutions(copy.deepcopy(grid), constraints, limit=2) > 1:
+                # O(1) direct-constraint check: if no other digit is consistent with filled peers/inequalities,
+                # the removed clue is uniquely forced without running the solver.
+                direct = all_mask & ~(row_used[r] | col_used[c])
+                if direct != saved_bit:
+                    for v in less_adj[idx]:
+                        vv = grid[v // size][v % size]
+                        if vv:
+                            direct &= max_mask[vv - 1]
+                    for u in greater_adj[idx]:
+                        uu = grid[u // size][u % size]
+                        if uu:
+                            direct &= min_mask[uu + 1]
+
+                if direct == saved_bit or not self._has_alternative_solution(
+                    grid, size, row_used, col_used, less_adj, greater_adj, edges, idx, saved_bit
+                ):
+                    row_used[r] ^= saved_bit
+                    col_used[c] ^= saved_bit
+                    filled -= 1
+                else:
                     grid[r][c] = saved
 
         _try_remove()
 
         # Second pass if we aren't close to target
-        if _count_filled_cells(grid) > 2 * target_filled:
+        if filled > 2 * target_filled:
             rng.shuffle(coords)
             _try_remove()
 
