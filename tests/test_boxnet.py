@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from reasoning_gym.games import BoxnetConfig, BoxnetCurriculum, BoxnetDataset
@@ -230,6 +232,37 @@ def test_boxnet_off_grid_adjacent_move():
     # A location or agent key with one coordinate scores 0.0
     assert dataset.score_answer('[{"Agent[0.5, 0.5]": "move(box_red, square[1.5])"}]', entry) == 0.0
     assert dataset.score_answer('[{"Agent[0.5]": "move(box_red, square[1.5, 0.5])"}]', entry) == 0.0
+
+
+def test_boxnet_handoff_requires_a_second_step():
+    dataset = BoxnetDataset(BoxnetConfig(seed=42))
+    state = {"0.5_0.5": ["box_red"], "0.5_1.5": ["target_red"]}
+    entry = {"metadata": {"initial_state": state}}
+    send = {"Agent[0.5, 0.5]": "move(box_red, square[0.5, 1.5])"}
+    match = {"Agent[0.5, 1.5]": "move(box_red, target_red)"}
+
+    # The order of agent keys in a single JSON object cannot change the reward.
+    for step in (send | match, match | send):
+        assert dataset.score_answer(json.dumps([step]), entry) == 0.05
+        assert action_from_response(state, [step]) == {"0.5_0.5": [], "0.5_1.5": ["target_red", "box_red"]}
+    assert dataset.score_answer(json.dumps([send, match]), entry) == 1.0
+
+
+def test_boxnet_simultaneous_swap_and_match():
+    state = {"0.5_0.5": ["box_red", "target_blue"], "0.5_1.5": ["box_blue", "target_red"]}
+    swap = {
+        "Agent[0.5, 0.5]": "move(box_red, square[0.5, 1.5])",
+        "Agent[0.5, 1.5]": "move(box_blue, square[0.5, 0.5])",
+    }
+    match = {"Agent[0.5, 0.5]": "move(box_blue, target_blue)", "Agent[0.5, 1.5]": "move(box_red, target_red)"}
+    assert action_from_response(state, [swap, match]) == {"0.5_0.5": [], "0.5_1.5": []}
+
+
+def test_boxnet_targets_cannot_move():
+    state = {"0.5_0.5": ["box_red"], "0.5_1.5": ["target_red"]}
+    move_target = {"Agent[0.5, 1.5]": "move(target_red, square[0.5, 0.5])"}
+    match = {"Agent[0.5, 0.5]": "move(box_red, target_red)"}
+    assert action_from_response(state, [move_target, match]) == state
 
 
 def test_boxnet_curriculum():
