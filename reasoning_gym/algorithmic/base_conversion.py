@@ -81,7 +81,7 @@ class BaseConversionDataset(ProceduralDataset):
             while n:
                 digits.append(int(n % source_base))
                 n //= source_base
-            source_repr = "".join(str(d) if d < 10 else chr(ord("a") + d - 10) for d in reversed(digits) or [0])
+            source_repr = "".join(str(d) if d < 10 else chr(ord("a") + d - 10) for d in reversed(digits or [0]))
 
         # Convert decimal to target base for answer
         if target_base == 16:
@@ -95,7 +95,7 @@ class BaseConversionDataset(ProceduralDataset):
             while n:
                 digits.append(int(n % target_base))
                 n //= target_base
-            target_repr = "".join(str(d) if d < 10 else chr(ord("a") + d - 10) for d in reversed(digits) or [0])
+            target_repr = "".join(str(d) if d < 10 else chr(ord("a") + d - 10) for d in reversed(digits or [0]))
 
         source_name = self._format_base_name(source_base)
         target_name = self._format_base_name(target_base)
