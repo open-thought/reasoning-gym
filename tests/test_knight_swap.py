@@ -188,7 +188,7 @@ def test_knight_swap_curriculum():
     base_cfg: KnightSwapConfig = curriculum.generate_configuration(base_value)
     assert base_cfg.seed == 1
     assert base_cfg.size == 150
-    assert base_cfg.min_nodes == 4 and base_cfg.max_nodes == 4
+    assert base_cfg.min_nodes == 6 and base_cfg.max_nodes == 6
     assert base_cfg.min_pieces == 2 and base_cfg.max_pieces == 2
     assert base_cfg.min_steps == 1 and base_cfg.max_steps == 10
 
@@ -197,13 +197,23 @@ def test_knight_swap_curriculum():
     curriculum.increment_attr_level("pieces")
     curriculum.increment_attr_level("steps")
     increased_cfg = curriculum.generate_configuration(base_value)
-    assert increased_cfg.min_nodes == 4 and increased_cfg.max_nodes == 6
+    assert increased_cfg.min_nodes == 6 and increased_cfg.max_nodes == 8
     assert increased_cfg.min_pieces == 2 and increased_cfg.max_pieces == 3
     assert increased_cfg.min_steps == 1 and increased_cfg.max_steps == 20
 
     # Test decrementing attribute level for nodes again
     curriculum.decrement_attr_level("nodes")
     partially_decreased_cfg = curriculum.generate_configuration(base_value)
-    assert partially_decreased_cfg.min_nodes == 4 and partially_decreased_cfg.max_nodes == 4
+    assert partially_decreased_cfg.min_nodes == 6 and partially_decreased_cfg.max_nodes == 6
     assert partially_decreased_cfg.min_pieces == 2 and partially_decreased_cfg.max_pieces == 3
     assert partially_decreased_cfg.min_steps == 1 and partially_decreased_cfg.max_steps == 20
+
+
+def test_knight_swap_curriculum_levels_are_valid():
+    """Test that every curriculum level produces a configuration the dataset accepts"""
+    curriculum = KnightSwapCurriculum()
+
+    for level in range(5):
+        curriculum.set_global_level(level)
+        config = curriculum.generate_configuration({"size": 1, "seed": 1})
+        KnightSwapDataset(config)  # Should not raise any exceptions
