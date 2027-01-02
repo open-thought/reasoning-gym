@@ -77,14 +77,12 @@ class NumberFilteringDataset(ProceduralDataset):
         larger_smaller = "larger" if keep_larger else "smaller"
         keep_remove = "keep" if rng.choice([True, False]) else "remove"
 
-        # Apply filter based on chosen operation
+        # Apply filter based on chosen operation, keeping the original string of each number
+        pairs = zip(numbers, str_numbers)
         if keep_remove == "keep":
-            result = [n for n in numbers if (n > filter_value if keep_larger else n < filter_value)]
+            result_strs = [s for n, s in pairs if (n > filter_value if keep_larger else n < filter_value)]
         else:  # remove
-            result = [n for n in numbers if (n <= filter_value if keep_larger else n >= filter_value)]
-
-        # Format results as strings with original precision
-        result_strs = [str_numbers[numbers.index(n)] for n in result]
+            result_strs = [s for n, s in pairs if (n <= filter_value if keep_larger else n >= filter_value)]
 
         return {
             "question": (

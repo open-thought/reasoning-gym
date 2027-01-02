@@ -122,6 +122,28 @@ def test_number_filtering_precision():
         assert len(num.split(".")[-1]) == 2
 
 
+def test_number_filtering_equal_values_keep_their_format():
+    """Equal numbers written differently, e.g. '81.0' and '81', must appear in the answer as in the question"""
+    config = NumberFilteringConfig(
+        min_numbers=20, max_numbers=20, min_decimals=0, max_decimals=1, min_value=-5, max_value=5, size=50, seed=42
+    )
+    dataset = NumberFilteringDataset(config)
+
+    for item in dataset:
+        metadata = item["metadata"]
+        filter_value = float(metadata["filter_value"])
+        keep_remove, larger_smaller = metadata["operation"].split("_")
+
+        expected = []
+        for num in metadata["original_numbers"]:
+            matches = float(num) > filter_value if larger_smaller == "larger" else float(num) < filter_value
+            if matches == (keep_remove == "keep"):
+                expected.append(num)
+
+        assert metadata["result"] == expected
+        assert dataset.score_answer(str(expected), item) == 1.0
+
+
 def test_number_filtering_curriculum():
     curriculum = NumberFilteringCurriculum()
 
