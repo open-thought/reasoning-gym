@@ -3,7 +3,7 @@ import random
 from dataclasses import dataclass
 from typing import Any, Optional
 
-from sympy import Eq, Symbol, expand, solve
+from sympy import Poly, Symbol, expand
 
 from ..coaching import BaseCurriculum, RangeAttributeDefinition
 from ..factory import ProceduralDataset, register_dataset
@@ -100,13 +100,13 @@ In solving equations, please follow these instructions:
             polynomial_expanded = expand(polynomial_expr)
 
             # Solve the polynomial = 0
-            # We filter real solutions only
-            solutions = solve(Eq(polynomial_expanded, 0), variable, dict=False)
+            # Poly.real_roots() isolates every real root. Filtering solve() by is_real is not enough: it is None for
+            # real roots that the cubic and quartic formulas write with complex numbers, so those would be dropped.
+            x = Symbol(variable)
             real_solutions = []
-            for sol in solutions:
-                if sol.is_real:
-                    # Evaluate symbolic solution to a floating approximation
-                    real_solutions.append(round(float(sol.evalf()), 4))
+            if polynomial_expanded.has(x):  # the terms can cancel out
+                real_roots = set(Poly(polynomial_expanded, x).real_roots())
+                real_solutions = [round(float(root.evalf()), 4) for root in real_roots]
 
             if len(real_solutions) > 0:
                 real_solutions.sort()

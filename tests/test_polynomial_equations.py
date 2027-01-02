@@ -1,6 +1,6 @@
 import pytest
 from pytest import approx
-from sympy import Symbol, sympify
+from sympy import Poly, Symbol, sympify
 
 from reasoning_gym import create_dataset
 from reasoning_gym.algebra.polynomial_equations import (
@@ -120,6 +120,19 @@ def test_polynomial_solutions_evaluation():
                 f"Solution {solution} does not satisfy the polynomial {poly_str}. "
                 f"Evaluated value: {evaluated_value}"
             )
+
+
+@pytest.mark.parametrize("degree", [1, 2, 3, 4])
+def test_polynomial_solutions_include_every_real_root(degree):
+    """Test that no real root is missing from the answer, also when its closed form contains complex numbers."""
+    ds = create_dataset(
+        "polynomial_equations", min_terms=3, max_terms=5, min_degree=degree, max_degree=degree, size=40, seed=11
+    )
+
+    for item in ds:
+        x = Symbol(item["metadata"]["variable"])
+        poly = Poly(sympify(item["metadata"]["polynomial_expr"], locals={x.name: x}), x)
+        assert len(item["metadata"]["real_solutions"]) == poly.count_roots(), item["metadata"]["polynomial_expr"]
 
 
 @pytest.mark.parametrize(
