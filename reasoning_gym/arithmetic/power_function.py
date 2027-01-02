@@ -75,9 +75,11 @@ class PowerFunctionDataset(ProceduralDataset):
             exponent = -exponent
 
         answer = pow(base, exponent)
+        # -2^4 reads as -(2^4), so a negative base needs parentheses
+        base_str = f"({base})" if base < 0 else str(base)
 
         return {
-            "question": QUESTION_TEMPLATE.format(base=base, exponent=exponent),
+            "question": QUESTION_TEMPLATE.format(base=base_str, exponent=exponent),
             "answer": str(answer),
             "metadata": {
                 "source_dataset": DATASET_NAME,
