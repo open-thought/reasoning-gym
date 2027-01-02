@@ -8,6 +8,123 @@ from ..factory import ProceduralDataset, register_dataset
 
 DATASET_NAME = "maze"
 
+# Byte codes used in flat maze buffers during BFS:
+# 0 = unvisited passage, 1 = wall, 2 = start-reached, 3 = goal-reached.
+_WALL = 1
+_START_VISITED = 2
+_GOAL_VISITED = 3
+
+
+def _bfs_padded(
+    buf: bytearray,
+    stride: int,
+    start_pos: int,
+    goal_pos: int,
+    max_dist: Optional[int] = None,
+) -> Optional[int]:
+    """Level-by-level bidirectional BFS over a flat 1-cell-padded bytearray.
+
+    Expects ``buf`` to contain ``0`` for passages and ``1`` for walls (including
+    a 1-cell wall border on all four sides) with ``start_pos`` and ``goal_pos``
+    set to ``_START_VISITED`` and ``_GOAL_VISITED`` respectively.
+    """
+    if start_pos == goal_pos:
+        return 0
+    if max_dist is not None and max_dist < 1:
+        return None
+
+    if (
+        buf[start_pos - stride] == _GOAL_VISITED
+        or buf[start_pos + stride] == _GOAL_VISITED
+        or buf[start_pos - 1] == _GOAL_VISITED
+        or buf[start_pos + 1] == _GOAL_VISITED
+    ):
+        return 1
+
+    front_f = [start_pos]
+    front_b = [goal_pos]
+    dist_f = 0
+    dist_b = 0
+    start_visited = _START_VISITED
+    goal_visited = _GOAL_VISITED
+
+    while front_f and front_b:
+        if max_dist is not None and dist_f + dist_b + 1 > max_dist:
+            return None
+
+        if len(front_f) <= len(front_b):
+            dist_f += 1
+            total_dist = dist_f + dist_b
+            next_front: list[int] = []
+            append = next_front.append
+            for pos in front_f:
+                npos = pos - stride
+                v = buf[npos]
+                if not v:
+                    buf[npos] = start_visited
+                    append(npos)
+                elif v == goal_visited:
+                    return total_dist
+                npos = pos + stride
+                v = buf[npos]
+                if not v:
+                    buf[npos] = start_visited
+                    append(npos)
+                elif v == goal_visited:
+                    return total_dist
+                npos = pos - 1
+                v = buf[npos]
+                if not v:
+                    buf[npos] = start_visited
+                    append(npos)
+                elif v == goal_visited:
+                    return total_dist
+                npos = pos + 1
+                v = buf[npos]
+                if not v:
+                    buf[npos] = start_visited
+                    append(npos)
+                elif v == goal_visited:
+                    return total_dist
+            front_f = next_front
+        else:
+            dist_b += 1
+            total_dist = dist_f + dist_b
+            next_front = []
+            append = next_front.append
+            for pos in front_b:
+                npos = pos - stride
+                v = buf[npos]
+                if not v:
+                    buf[npos] = goal_visited
+                    append(npos)
+                elif v == start_visited:
+                    return total_dist
+                npos = pos + stride
+                v = buf[npos]
+                if not v:
+                    buf[npos] = goal_visited
+                    append(npos)
+                elif v == start_visited:
+                    return total_dist
+                npos = pos - 1
+                v = buf[npos]
+                if not v:
+                    buf[npos] = goal_visited
+                    append(npos)
+                elif v == start_visited:
+                    return total_dist
+                npos = pos + 1
+                v = buf[npos]
+                if not v:
+                    buf[npos] = goal_visited
+                    append(npos)
+                elif v == start_visited:
+                    return total_dist
+            front_b = next_front
+
+    return None
+
 
 @dataclass
 class MazeConfig:
@@ -71,33 +188,84 @@ class MazeDataset(ProceduralDataset):
         # Characters to use in the maze
         self.wall_char, self.path_char, self.start_char, self.goal_char = self._get_random_chars(rng, n=4)
 
-        for _attempt in range(self.num_retries):
-            # Choose random grid size and build a random maze
-            size = rng.randint(self.config.min_grid_size, self.config.max_grid_size)
-            maze_grid = self._generate_random_maze(rng, size)
+        wall_char = self.wall_char
+        path_char = self.path_char
+        start_char = self.start_char
+        goal_char = self.goal_char
+        min_dist = self.config.min_dist
+        max_dist = self.config.max_dist
+        min_grid_size = self.config.min_grid_size
+        max_grid_size = self.config.max_grid_size
+        prob_path = self.prob_path
+        num_retries = self.num_retries
+        randint = rng.randint
+        rand = rng.random
+        wall_row = b"\x01"
 
-            # Place Start (S) and Goal (G) off the border
-            start_r, start_c = self._random_floor_cell(rng, maze_grid)
-            maze_grid[start_r][start_c] = self.start_char
+        for _attempt in range(num_retries):
+            # Choose random grid size and build a flat size*size bytearray directly:
+            # border cells are 1 (wall), interior cells are 0 (passage) or 1 (wall).
+            size = randint(min_grid_size, max_grid_size)
+            inner = size - 2
+            buf = bytearray(wall_row * (size * size))
+            row_off = size + 1
+            for _ in range(inner):
+                buf[row_off : row_off + inner] = [0 if rand() < prob_path else 1 for _ in range(inner)]
+                row_off += size
 
-            goal_r, goal_c = self._random_floor_cell(rng, maze_grid)
-            # Ensure it's not the same as Start
-            while (goal_r, goal_c) == (start_r, start_c):
-                goal_r, goal_c = self._random_floor_cell(rng, maze_grid)
-            maze_grid[goal_r][goal_c] = self.goal_char
+            # Place Start and Goal off the border (same RNG sequence as _random_floor_cell)
+            hi = size - 2
+            for _ in range(num_retries):
+                start_r = randint(1, hi)
+                start_c = randint(1, hi)
+                start_pos = start_r * size + start_c
+                if buf[start_pos] == 0:
+                    break
+            else:
+                raise RuntimeError(f"Could not find suitable path cell after {num_retries} attempts")
 
-            # Compute BFS shortest path
-            dist = self._bfs_shortest_path(maze_grid, start_r, start_c, goal_r, goal_c)
+            goal_pos = -1
+            goal_r = goal_c = 0
+            for _ in range(num_retries):
+                goal_r = randint(1, hi)
+                goal_c = randint(1, hi)
+                if buf[goal_r * size + goal_c] == 0 and (goal_r, goal_c) != (start_r, start_c):
+                    goal_pos = goal_r * size + goal_c
+                    break
+            else:
+                raise RuntimeError(f"Could not find suitable path cell after {num_retries} attempts")
 
-            if dist is not None and self.config.min_dist <= dist <= self.config.max_dist:
+            # Exact lower-bound pruning: shortest path length is always >= Manhattan distance.
+            manhattan = abs(start_r - goal_r) + abs(start_c - goal_c)
+            if manhattan > max_dist:
+                continue
+
+            buf[start_pos] = _START_VISITED
+            buf[goal_pos] = _GOAL_VISITED
+            dist = _bfs_padded(buf, size, start_pos, goal_pos, max_dist=max_dist)
+
+            if dist is not None and min_dist <= dist <= max_dist:
+                table = bytearray(256)
+                ord_path = ord(path_char)
+                table[0] = ord_path
+                table[1] = ord(wall_char)
+                table[2] = ord_path
+                table[3] = ord_path
+                table[4] = ord(start_char)
+                table[5] = ord(goal_char)
+                buf[start_pos] = 4
+                buf[goal_pos] = 5
+                ascii_buf = buf.translate(table)
+                grid_strs = [ascii_buf[pos : pos + size].decode("ascii") for pos in range(0, size * size, size)]
+
                 # Maze is good, build the question
                 question_str = (
-                    f"Navigate from '{self.start_char}' (start) to '{self.goal_char}' (goal):\n\n"
+                    f"Navigate from '{start_char}' (start) to '{goal_char}' (goal):\n\n"
                     + "```\n"
-                    + self._maze_to_str(maze_grid)
+                    + "\n".join(grid_strs)
                     + "\n```"
                     + "\nLegend: "
-                    + f"'{self.wall_char}' = Wall, '{self.path_char}' = Passage\n\n"
+                    + f"'{wall_char}' = Wall, '{path_char}' = Passage\n\n"
                     + "What is the minimum number of steps to reach the goal?\n"
                     + "Give only the number of steps as your final answer, no other text or formatting."
                 )
@@ -109,23 +277,22 @@ class MazeDataset(ProceduralDataset):
                         "source_dataset": DATASET_NAME,
                         "source_index": idx,
                         "grid_size": size,
-                        "grid": ["".join(row) for row in maze_grid],
+                        "grid": grid_strs,
                         "shortest_path_length": dist,
-                        "start": self.start_char,
-                        "goal": self.goal_char,
-                        "wall": self.wall_char,
-                        "path": self.path_char,
+                        "start": start_char,
+                        "goal": goal_char,
+                        "wall": wall_char,
+                        "path": path_char,
                         "difficulty": {
-                            "dist": (self.config.min_dist, self.config.max_dist),
-                            "grid_size": (self.config.min_grid_size, self.config.max_grid_size),
+                            "dist": (min_dist, max_dist),
+                            "grid_size": (min_grid_size, max_grid_size),
                         },
                     },
                 }
 
         # If we can't find a suitable maze after self.num_retries attempts, raise an error
         raise RuntimeError(
-            f"Could not generate a maze with distance in [{self.config.min_dist}, "
-            f"{self.config.max_dist}] after {self.num_retries} attempts."
+            f"Could not generate a maze with distance in [{min_dist}, " f"{max_dist}] after {num_retries} attempts."
         )
 
     def _get_random_chars(self, rng: random.Random, n: int = 4) -> list[str]:
@@ -137,16 +304,16 @@ class MazeDataset(ProceduralDataset):
         Create a maze of dimension 'size' x 'size' filled with random paths or walls.
         We'll keep the outer border as walls to constrain the agent inside.
         """
-        grid = [[self.wall_char for _ in range(size)] for _ in range(size)]
-
-        for r in range(1, size - 1):
-            for c in range(1, size - 1):
-                # Randomly decide if cell is wall or path
-                if rng.random() < self.prob_path:
-                    grid[r][c] = self.path_char
-                else:
-                    grid[r][c] = self.wall_char
-
+        wall_char = self.wall_char
+        path_char = self.path_char
+        prob_path = self.prob_path
+        rand = rng.random
+        grid = [[wall_char] * size]
+        for _ in range(1, size - 1):
+            grid.append(
+                [wall_char, *(path_char if rand() < prob_path else wall_char for _ in range(size - 2)), wall_char]
+            )
+        grid.append([wall_char] * size)
         return grid
 
     def _random_floor_cell(self, rng: random.Random, grid: list[list[str]]) -> tuple[int, int]:
@@ -164,30 +331,28 @@ class MazeDataset(ProceduralDataset):
     ) -> Optional[int]:
         """
         Returns the length of the shortest path from (start_r, start_c)
-        to (goal_r, goal_c) using BFS. If no path, return None.
+        to (goal_r, goal_c) using flat-buffer bidirectional BFS. If no path, return None.
         """
-        size = len(grid)
-        visited = [[False] * size for _ in range(size)]
-        queue = [(start_r, start_c, 0)]  # (row, col, distance)
+        if start_r == goal_r and start_c == goal_c:
+            return 0
 
-        visited[start_r][start_c] = True
+        cols = len(grid[0])
+        stride = cols + 2
+        wall_char = self.wall_char
 
-        # Directions: up, right, down, left
-        directions = [(-1, 0), (0, 1), (1, 0), (0, -1)]
+        # Build a 1-cell-padded flat bytearray so neighbor lookups need no bounds checks.
+        buf = bytearray(b"\x01" * stride)
+        for row in grid:
+            buf.append(1)
+            buf.extend(0 if cell != wall_char else 1 for cell in row)
+            buf.append(1)
+        buf.extend(b"\x01" * stride)
 
-        while queue:
-            r, c, dist = queue.pop(0)
-            if (r, c) == (goal_r, goal_c):
-                return dist  # Found the shortest path
-
-            for dr, dc in directions:
-                nr, nc = r + dr, c + dc
-                if 0 <= nr < size and 0 <= nc < size:
-                    if not visited[nr][nc] and grid[nr][nc] != self.wall_char:
-                        visited[nr][nc] = True
-                        queue.append((nr, nc, dist + 1))
-
-        return None  # No path found
+        start_pos = (start_r + 1) * stride + (start_c + 1)
+        goal_pos = (goal_r + 1) * stride + (goal_c + 1)
+        buf[start_pos] = _START_VISITED
+        buf[goal_pos] = _GOAL_VISITED
+        return _bfs_padded(buf, stride, start_pos, goal_pos)
 
     def _maze_to_str(self, grid: list[list[str]]) -> str:
         """Convert grid to a multiline string representation."""
