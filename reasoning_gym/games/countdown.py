@@ -1,15 +1,16 @@
 import re
 from dataclasses import dataclass
+from fractions import Fraction
 from random import Random
-from typing import Any, Optional
-
-import numpy as np
-import sympy
-from sympy import Symbol, symbols
-from sympy.parsing.sympy_parser import parse_expr
+from typing import TYPE_CHECKING, Any, Optional
 
 from ..coaching import BaseCurriculum, RangeAttributeDefinition
 from ..factory import ProceduralDataset, register_dataset
+from .puzzle24 import _eval_plain_arithmetic
+
+if TYPE_CHECKING:
+    import sympy
+    from sympy import Symbol
 
 QUESTION_FORMAT_TEMPLATE = """{question}
 
@@ -25,6 +26,41 @@ Final answer format instructions:
 DATASET_NAME = "countdown"
 
 _num_re = re.compile(r"\b\d+\b")  # pre-compile once, reuse
+_plain_arith_re = re.compile(r"[0-9+\-*/()]+")
+_CACHED_SYMBOLS: list["Symbol"] = []
+
+
+def _get_symbols(num_terms: int) -> list["Symbol"]:
+    global _CACHED_SYMBOLS
+    if num_terms > len(_CACHED_SYMBOLS):
+        from sympy import symbols
+
+        _CACHED_SYMBOLS = list(symbols(f"x_0:{num_terms}"))
+    return _CACHED_SYMBOLS[:num_terms]
+
+
+def _format_expression(ops: list[str], numbers: list[int], syms: list["Symbol"]) -> str:
+    expr = syms[0]
+    for i in range(1, len(numbers)):
+        op = ops[i - 1]
+        sym = syms[i]
+        if op == "+":
+            expr = expr + sym
+        elif op == "-":
+            expr = expr - sym
+        elif op == "*":
+            expr = expr * sym
+        else:
+            expr = expr / sym
+
+    expr_str = str(expr)
+    replacements = [(str(sym), str(num)) for sym, num in zip(syms, numbers)]
+    replacements.sort(key=lambda x: len(x[0]), reverse=True)
+    for sym_name, num_str in replacements:
+        expr_str = expr_str.replace(sym_name, num_str)
+    for sym, num in zip(syms, numbers):
+        expr_str = expr_str.replace(str(sym), str(num))
+    return expr_str
 
 
 def _extract_ints(expr_str: str) -> list[int]:
@@ -38,11 +74,10 @@ def _extract_ints(expr_str: str) -> list[int]:
 def _is_plain_arithmetic(expr_str: str) -> bool:
     """
     True if the text holds only whole numbers, brackets and the operators + - * /.
-    parse_expr accepts more than that: "139e0", "1.5" and "0x8b" are numbers _extract_ints misses or
-    misreads, "//" and "**" are extra operators, and nested powers can hang the scorer.
+    Rejects floats/hex/scientific notation, "//" and "**" extra operators, and nested powers.
     """
     compact = "".join(expr_str.split())
-    return re.fullmatch(r"[0-9+\-*/()]+", compact) is not None and "**" not in compact and "//" not in compact
+    return _plain_arith_re.fullmatch(compact) is not None and "**" not in compact and "//" not in compact
 
 
 @dataclass
@@ -123,7 +158,54 @@ class CountdownDataset(ProceduralDataset):
             },
         }
 
-    def _generate_candidate_expression(self, rng: Random, num_terms: int) -> tuple[sympy.Expr, list[int], list[Symbol]]:
+    def _generate_candidate_fast(self, rng: Random, num_terms: int) -> tuple[int | Fraction, list[int], list[str]]:
+        """Evaluate a random candidate expression numerically without constructing SymPy ASTs."""
+        min_value = self.config.min_value
+        max_value = self.config.max_value
+        operators = self.config.operators
+
+        numbers = [rng.randint(min_value, max_value) for _ in range(num_terms)]
+        val: int | Fraction = numbers[0]
+        ops: list[str] = []
+
+        for i in range(1, num_terms):
+            op = rng.choice(operators)
+            if op == "+":
+                val = val + numbers[i]
+                ops.append("+")
+            elif op == "-":
+                val = val - numbers[i]
+                ops.append("-")
+            elif op == "*":
+                val = val * numbers[i]
+                ops.append("*")
+            else:  # division
+                ni = numbers[i]
+                if ni != 0:  # Avoid division by zero
+                    remaining = [n for n in numbers[i:] if n != 0]
+                    rng.shuffle(remaining)  # Randomize order for variety
+                    found_divisor = False
+                    for div in remaining:
+                        if val % div == 0:  # Check if divides evenly
+                            numbers[i] = div
+                            val = (val // div) if isinstance(val, int) else int(val / div)
+                            ops.append("/")
+                            found_divisor = True
+                            break
+                    if not found_divisor:
+                        # If no number divides evenly, fallback to subtraction
+                        val = val - ni
+                        ops.append("-")
+                else:
+                    # Fallback to addition for zero
+                    val = val + ni
+                    ops.append("+")
+
+        return val, numbers, ops
+
+    def _generate_candidate_expression(
+        self, rng: Random, num_terms: int
+    ) -> tuple["sympy.Expr", list[int], list["Symbol"], str]:
         """Generate a candidate expression with random numbers and operators
 
         Args:
@@ -131,13 +213,13 @@ class CountdownDataset(ProceduralDataset):
             num_terms: Number of terms to include
 
         Returns:
-            Tuple of (sympy expression, list of numbers, list of symbols)
+            Tuple of (sympy expression, list of numbers, list of symbols, expression string)
         """
         # Generate random numbers
         numbers = [rng.randint(self.config.min_value, self.config.max_value) for _ in range(num_terms)]
 
         # Create symbols for building expression
-        syms = symbols(f"x_{0}:{num_terms}")
+        syms = _get_symbols(num_terms)
 
         # Build random expression
         expr = syms[0]
@@ -197,24 +279,16 @@ class CountdownDataset(ProceduralDataset):
             Tuple of (expression string, list of numbers used, target value)
         """
         num_terms = rng.randint(self.config.min_numbers, self.config.max_numbers)
+        min_target = self.config.min_target
+        max_target = self.config.max_target
 
         max_attempts = 100
-        for attempt in range(max_attempts):
+        for _ in range(max_attempts):
             try:
-                expr, numbers, syms, expr_str = self._generate_candidate_expression(rng, num_terms)
-
-                # Substitute actual numbers to get target
-                subs = {sym: num for sym, num in zip(syms, numbers)}
-                target = int(expr.subs(subs))
-
-                # Convert to string expression
-                for i, sym in enumerate(syms):
-                    expr_str = expr_str.replace(str(sym), str(numbers[i]))
-
-                # Ensure target is within bounds
-                if self.config.min_target <= target <= self.config.max_target:
+                target, numbers, ops = self._generate_candidate_fast(rng, num_terms)
+                if min_target <= target <= max_target:
+                    expr_str = _format_expression(ops, numbers, _get_symbols(num_terms))
                     return expr_str, numbers, target
-
             except (ValueError, ZeroDivisionError):
                 continue
 
@@ -231,14 +305,18 @@ class CountdownDataset(ProceduralDataset):
             return reward
 
         try:
-            user_answer = float(parse_expr(answer))
             used_numbers = _extract_ints(answer)
             target_numbers = entry["metadata"]["numbers"]
 
             if sorted(used_numbers) != sorted(target_numbers):
                 return 0.05
 
-            if np.isclose(user_answer, entry["metadata"]["target"], atol=1e-6):
+            user_answer = _eval_plain_arithmetic(answer)
+            target = entry["metadata"]["target"]
+            if isinstance(user_answer, int):
+                if user_answer == target:
+                    return 1.0
+            elif abs(user_answer - target) <= 1e-6:
                 return 1.0
 
             return 0.05 if answer else 0.01
