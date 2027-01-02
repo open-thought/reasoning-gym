@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from random import Random
-from typing import Generator, Iterable, Type
+from typing import Generator, Iterable, Optional, Type
 
 from reasoning_gym.logic.contrib.logic_puzzle.clues import (
     Clue,
@@ -83,26 +83,93 @@ class Puzzle:
 
         self.houses = tuple(range(1, n_houses + 1))
         self.clues: set[Clue] = set()
-        self.constraints: list[tuple[str]] = []
+        self._constraints: Optional[list[tuple[str]]] = None
         self.extra_clues: set[Clue] = set()
-        self.solution = None
+        self.solution: Optional[dict[Literal, int]] = None
+        self._vid_map: Optional[dict[tuple[Literal, int], int]] = None
+        self._int_constraints: Optional[tuple[tuple[int, ...], ...]] = None
+        self._clue_int_cache: dict[Clue, Optional[tuple[tuple[int, ...], ...]]] = {}
+
+    @property
+    def constraints(self) -> list[tuple[str]]:
+        if self._constraints is None:
+            self._constraints = []
+            if self._vid_map is not None:
+                lits_by_type: dict[Type[Literal], list[Literal]] = {et: [] for et in self.element_classes}
+                for lit in self.literals:
+                    for et in self.element_classes:
+                        if isinstance(lit, et):
+                            lits_by_type[et].append(lit)
+                            break
+                for house in self.houses:
+                    for et in self.element_classes:
+                        self._constraints.extend(one_of(comb(value, house) for value in lits_by_type[et]))
+                for literal in self.literals:
+                    self._constraints.extend(one_of(comb(literal, house) for house in self.houses))
+        return self._constraints
+
+    @constraints.setter
+    def constraints(self, value: list[tuple[str]]) -> None:
+        self._constraints = value
+        self._int_constraints = None
 
     def _add_constraint(self, constraints: list[tuple[str]]) -> Puzzle:
         self.constraints.extend(constraints)
+        self._int_constraints = None
         return self
 
     def set_constraints(self) -> Puzzle:
+        # Build integer DIMACS variable map and structural one_of constraints directly
+        lits_by_type: dict[Type[Literal], list[Literal]] = {et: [] for et in self.element_classes}
+        for lit in self.literals:
+            for et in self.element_classes:
+                if isinstance(lit, et):
+                    lits_by_type[et].append(lit)
+                    break
+
+        vid_map: dict[tuple[Literal, int], int] = {}
+        var_id = 1
+        for lit in self.literals:
+            for house in self.houses:
+                vid_map[(lit, house)] = var_id
+                var_id += 1
+
+        int_constraints: list[tuple[int, ...]] = []
         # each house gets exactly one value from each set of literals
         for house in self.houses:
-            for element_type in self.element_classes:
-                literals_of_that_type = [l for l in self.literals if isinstance(l, element_type)]
-                self._add_constraint(one_of(comb(value, house) for value in literals_of_that_type))
+            for et in self.element_classes:
+                vs = [vid_map[(lit, house)] for lit in lits_by_type[et]]
+                if vs:
+                    int_constraints.append(tuple(vs))
+                    for i in range(len(vs)):
+                        vi = -vs[i]
+                        for j in range(i + 1, len(vs)):
+                            int_constraints.append((vi, -vs[j]))
 
         # each value gets assigned to exactly one house
-        for literal in self.literals:
-            self._add_constraint(one_of(comb(literal, house) for house in self.houses))
+        for lit in self.literals:
+            vs = [vid_map[(lit, house)] for house in self.houses]
+            if vs:
+                int_constraints.append(tuple(vs))
+                for i in range(len(vs)):
+                    vi = -vs[i]
+                    for j in range(i + 1, len(vs)):
+                        int_constraints.append((vi, -vs[j]))
 
+        self._vid_map = vid_map
+        self._int_constraints = tuple(int_constraints)
+        self._clue_int_cache.clear()
+        self._constraints = None
         return self
+
+    def compile_clue_int(self, clue: Clue) -> Optional[tuple[tuple[int, ...], ...]]:
+        """Return cached integer DIMACS clauses for `clue`, or None if `set_constraints` was not used."""
+        if self._vid_map is None:
+            return None
+        if clue not in self._clue_int_cache:
+            compiled = clue.as_int_cnf(self._vid_map)
+            self._clue_int_cache[clue] = tuple(compiled) if compiled is not None else None
+        return self._clue_int_cache[clue]
 
     def add_clue(self, clue: Clue) -> Puzzle:
         self.clues.add(clue)

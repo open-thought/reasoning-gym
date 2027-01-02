@@ -14,10 +14,12 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from functools import wraps
 from itertools import product
-from typing import Iterable
+from typing import Iterable, Optional
 
 from reasoning_gym.logic.contrib.logic_puzzle.literals import Literal
 from reasoning_gym.logic.contrib.logic_puzzle.sat_utils import from_dnf, neg
+
+_HOUSE_NAMES = (None, "first", "second", "third", "fourth", "fifth", "sixth", "seventh")
 
 
 def _capitalize_first(repr_func):
@@ -40,6 +42,13 @@ class Clue(ABC):
 
     @abstractmethod
     def as_cnf(self) -> Iterable[tuple[str]]: ...
+
+    def as_int_cnf(self, vid_map: dict[tuple[Literal, int], int]) -> Optional[list[tuple[int, ...]]]:
+        """Compile this clue directly to integer DIMACS clauses using `vid_map[(literal, house)]`.
+
+        Subclasses that do not override this return `None` so callers can fall back to `as_cnf()`.
+        """
+        return None
 
     @abstractmethod
     def __repr__(self) -> str: ...
@@ -70,10 +79,12 @@ class found_at(Clue):
     def as_cnf(self) -> list[tuple[str]]:
         return [(comb(self.value, self.house),)]
 
+    def as_int_cnf(self, vid_map: dict[tuple[Literal, int], int]) -> list[tuple[int, ...]]:
+        return [(vid_map[(self.value, self.house)],)]
+
     @_capitalize_first
     def __repr__(self) -> str:
-        houses = [None, "first", "second", "third", "fourth", "fifth", "sixth", "seventh"]
-        return f"{self.value.value} is in the {houses[self.house]} house."
+        return f"{self.value.value} is in the {_HOUSE_NAMES[self.house]} house."
 
 
 @dataclass(eq=True, frozen=True)
@@ -92,10 +103,12 @@ class not_at(Clue):
     def as_cnf(self) -> list[tuple[str]]:
         return [(neg(comb(self.value, self.house)),)]
 
+    def as_int_cnf(self, vid_map: dict[tuple[Literal, int], int]) -> list[tuple[int, ...]]:
+        return [(-vid_map[(self.value, self.house)],)]
+
     @_capitalize_first
     def __repr__(self) -> str:
-        houses = [None, "first", "second", "third", "fourth", "fifth", "sixth", "seventh"]
-        return f"{self.value.value} is not in the {houses[self.house]} house."
+        return f"{self.value.value} is not in the {_HOUSE_NAMES[self.house]} house."
 
 
 @dataclass(eq=True, frozen=True)
@@ -114,6 +127,16 @@ class same_house(Clue):
 
     def as_cnf(self) -> list[tuple[str]]:
         return from_dnf((comb(self.value1, i), comb(self.value2, i)) for i in self.houses)
+
+    def as_int_cnf(self, vid_map: dict[tuple[Literal, int], int]) -> list[tuple[int, ...]]:
+        v1, v2 = self.value1, self.value2
+        out: list[tuple[int, ...]] = []
+        for h in self.houses:
+            a = vid_map[(v1, h)]
+            b = vid_map[(v2, h)]
+            out.append((-a, b))
+            out.append((a, -b))
+        return out
 
     @_capitalize_first
     def __repr__(self) -> str:
@@ -138,6 +161,24 @@ class consecutive(Clue):
 
     def as_cnf(self) -> list[tuple[str]]:
         return from_dnf((comb(self.value1, i), comb(self.value2, j)) for i, j in zip(self.houses, self.houses[1:]))
+
+    def as_int_cnf(self, vid_map: dict[tuple[Literal, int], int]) -> list[tuple[int, ...]]:
+        houses = self.houses
+        k = len(houses)
+        v1, v2 = self.value1, self.value2
+        if k < 2:
+            out: list[tuple[int, ...]] = []
+            for h in houses:
+                out.append((-vid_map[(v1, h)],))
+                out.append((-vid_map[(v2, h)],))
+            return out
+        out = [(-vid_map[(v1, houses[-1])],), (-vid_map[(v2, houses[0])],)]
+        for i in range(k - 1):
+            a = vid_map[(v1, houses[i])]
+            b = vid_map[(v2, houses[i + 1])]
+            out.append((-a, b))
+            out.append((-b, a))
+        return out
 
     @_capitalize_first
     def __repr__(self) -> str:
@@ -164,6 +205,32 @@ class beside(Clue):
             + [(comb(self.value2, i), comb(self.value1, j)) for i, j in zip(self.houses, self.houses[1:])]
         )
 
+    def as_int_cnf(self, vid_map: dict[tuple[Literal, int], int]) -> list[tuple[int, ...]]:
+        houses = self.houses
+        k = len(houses)
+        v1, v2 = self.value1, self.value2
+        if k < 2:
+            out: list[tuple[int, ...]] = []
+            for h in houses:
+                out.append((-vid_map[(v1, h)],))
+                out.append((-vid_map[(v2, h)],))
+            return out
+        out = []
+        last = k - 1
+        for i, h in enumerate(houses):
+            a = vid_map[(v1, h)]
+            b = vid_map[(v2, h)]
+            if i == 0:
+                out.append((-a, vid_map[(v2, houses[1])]))
+                out.append((-b, vid_map[(v1, houses[1])]))
+            elif i == last:
+                out.append((-a, vid_map[(v2, houses[last - 1])]))
+                out.append((-b, vid_map[(v1, houses[last - 1])]))
+            else:
+                out.append((-a, vid_map[(v2, houses[i - 1])], vid_map[(v2, houses[i + 1])]))
+                out.append((-b, vid_map[(v1, houses[i - 1])], vid_map[(v1, houses[i + 1])]))
+        return out
+
     @_capitalize_first
     def __repr__(self) -> str:
         return f"{self.value1.value} and {self.value2.value} are next to each other."
@@ -189,6 +256,23 @@ class left_of(Clue):
             (comb(self.value1, i), comb(self.value2, j)) for i, j in product(self.houses, self.houses) if i < j
         )
 
+    def as_int_cnf(self, vid_map: dict[tuple[Literal, int], int]) -> list[tuple[int, ...]]:
+        houses = self.houses
+        k = len(houses)
+        v1, v2 = self.value1, self.value2
+        if k < 2:
+            out: list[tuple[int, ...]] = []
+            for h in houses:
+                out.append((-vid_map[(v1, h)],))
+                out.append((-vid_map[(v2, h)],))
+            return out
+        out = [(-vid_map[(v1, houses[-1])],), (-vid_map[(v2, houses[0])],)]
+        for i in range(k - 1):
+            out.append((-vid_map[(v1, houses[i])],) + tuple(vid_map[(v2, houses[j])] for j in range(i + 1, k)))
+        for i in range(1, k):
+            out.append((-vid_map[(v2, houses[i])],) + tuple(vid_map[(v1, houses[j])] for j in range(i)))
+        return out
+
     @_capitalize_first
     def __repr__(self) -> str:
         return f"{self.value1.value} is somewhere to the left of {self.value2.value}."
@@ -213,6 +297,23 @@ class right_of(Clue):
         return from_dnf(
             (comb(self.value1, i), comb(self.value2, j)) for i, j in product(self.houses, self.houses) if i > j
         )
+
+    def as_int_cnf(self, vid_map: dict[tuple[Literal, int], int]) -> list[tuple[int, ...]]:
+        houses = self.houses
+        k = len(houses)
+        v1, v2 = self.value2, self.value1
+        if k < 2:
+            out: list[tuple[int, ...]] = []
+            for h in houses:
+                out.append((-vid_map[(v1, h)],))
+                out.append((-vid_map[(v2, h)],))
+            return out
+        out = [(-vid_map[(v1, houses[-1])],), (-vid_map[(v2, houses[0])],)]
+        for i in range(k - 1):
+            out.append((-vid_map[(v1, houses[i])],) + tuple(vid_map[(v2, houses[j])] for j in range(i + 1, k)))
+        for i in range(1, k):
+            out.append((-vid_map[(v2, houses[i])],) + tuple(vid_map[(v1, houses[j])] for j in range(i)))
+        return out
 
     @_capitalize_first
     def __repr__(self) -> str:
@@ -241,6 +342,40 @@ class one_between(Clue):
             + [(comb(self.value2, i), comb(self.value1, j)) for i, j in zip(self.houses, self.houses[2:])]
         )
 
+    def as_int_cnf(self, vid_map: dict[tuple[Literal, int], int]) -> list[tuple[int, ...]]:
+        houses = self.houses
+        k = len(houses)
+        v1, v2 = self.value1, self.value2
+        if k < 3:
+            out: list[tuple[int, ...]] = []
+            for h in houses:
+                out.append((-vid_map[(v1, h)],))
+                out.append((-vid_map[(v2, h)],))
+            return out
+        if k == 3:
+            return [
+                (-vid_map[(v1, houses[1])],),
+                (-vid_map[(v2, houses[1])],),
+                (-vid_map[(v1, houses[0])], vid_map[(v2, houses[2])]),
+                (-vid_map[(v2, houses[2])], vid_map[(v1, houses[0])]),
+                (-vid_map[(v2, houses[0])], vid_map[(v1, houses[2])]),
+                (-vid_map[(v1, houses[2])], vid_map[(v2, houses[0])]),
+            ]
+        out: list[tuple[int, ...]] = []
+        for i, h in enumerate(houses):
+            a = vid_map[(v1, h)]
+            b = vid_map[(v2, h)]
+            if i < 2:
+                out.append((-a, vid_map[(v2, houses[i + 2])]))
+                out.append((-b, vid_map[(v1, houses[i + 2])]))
+            elif i >= k - 2:
+                out.append((-a, vid_map[(v2, houses[i - 2])]))
+                out.append((-b, vid_map[(v1, houses[i - 2])]))
+            else:
+                out.append((-a, vid_map[(v2, houses[i - 2])], vid_map[(v2, houses[i + 2])]))
+                out.append((-b, vid_map[(v1, houses[i - 2])], vid_map[(v1, houses[i + 2])]))
+        return out
+
     def __repr__(self) -> str:
         return f"There is one house between {self.value1.value} and {self.value2.value}."
 
@@ -264,6 +399,44 @@ class two_between(Clue):
             [(comb(self.value1, i), comb(self.value2, j)) for i, j in zip(self.houses, self.houses[3:])]
             + [(comb(self.value2, i), comb(self.value1, j)) for i, j in zip(self.houses, self.houses[3:])]
         )
+
+    def as_int_cnf(self, vid_map: dict[tuple[Literal, int], int]) -> list[tuple[int, ...]]:
+        houses = self.houses
+        k = len(houses)
+        v1, v2 = self.value1, self.value2
+        if k < 4:
+            out: list[tuple[int, ...]] = []
+            for h in houses:
+                out.append((-vid_map[(v1, h)],))
+                out.append((-vid_map[(v2, h)],))
+            return out
+        if k < 6:
+            mid = houses[max(1, k - 3) : min(k - 1, 3)]
+            out = [(-vid_map[(v1, h)],) for h in mid] + [(-vid_map[(v2, h)],) for h in mid]
+            for i in range(k - 3):
+                a = vid_map[(v1, houses[i])]
+                b = vid_map[(v2, houses[i + 3])]
+                out.append((-a, b))
+                out.append((-b, a))
+                c = vid_map[(v2, houses[i])]
+                d = vid_map[(v1, houses[i + 3])]
+                out.append((-c, d))
+                out.append((-d, c))
+            return out
+        out = []
+        for i, h in enumerate(houses):
+            a = vid_map[(v1, h)]
+            b = vid_map[(v2, h)]
+            if i < 3:
+                out.append((-a, vid_map[(v2, houses[i + 3])]))
+                out.append((-b, vid_map[(v1, houses[i + 3])]))
+            elif i >= k - 3:
+                out.append((-a, vid_map[(v2, houses[i - 3])]))
+                out.append((-b, vid_map[(v1, houses[i - 3])]))
+            else:
+                out.append((-a, vid_map[(v2, houses[i - 3])], vid_map[(v2, houses[i + 3])]))
+                out.append((-b, vid_map[(v1, houses[i - 3])], vid_map[(v1, houses[i + 3])]))
+        return out
 
     def __repr__(self) -> str:
         return f"There are two houses between {self.value1.value} and {self.value2.value}."

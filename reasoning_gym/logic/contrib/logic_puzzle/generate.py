@@ -7,15 +7,40 @@ This is a driver script that can be used to generate new zebra puzzles.
 from collections import OrderedDict
 from itertools import product
 from random import Random
-from typing import Iterable, Type
+from typing import Iterable, Optional, Type
 
+import pycosat
 from tabulate import tabulate
 
-from reasoning_gym.logic.contrib.logic_puzzle.literals import *
+from reasoning_gym.logic.contrib.logic_puzzle.literals import (
+    Animal,
+    Children,
+    Cigar,
+    Color,
+    Drink,
+    Flower,
+    Food,
+    Literal,
+    Name,
+    Nationality,
+    PhoneModel,
+    Smoothie,
+)
 from reasoning_gym.logic.contrib.logic_puzzle.puzzle import Puzzle
 from reasoning_gym.logic.contrib.logic_puzzle.sat_utils import itersolve
 
 from .clues import Clue, beside, consecutive, found_at, left_of, not_at, one_between, right_of, same_house, two_between
+
+_CLUE_WEIGHTS: dict[Type[Clue], float] = {
+    not_at: 0.75,
+    found_at: 0.75,
+    same_house: 0.75,
+    beside: 1.2,
+    left_of: 1.2,
+    right_of: 1.2,
+    one_between: 1.5,
+    two_between: 1.5,
+}
 
 
 def generate_found_at(puzzle: Puzzle, solution: OrderedDict[Literal, int]) -> set[Clue]:
@@ -129,13 +154,41 @@ def generate_two_between(puzzle: Puzzle, solution: dict[Literal, int]) -> set[Cl
     return clues
 
 
-def has_unique_solution(puzzle: Puzzle, clues: Iterable[Clue]) -> bool:
+def has_unique_solution(puzzle: Puzzle, clues: Iterable[Clue], *, use_known_solution: bool = False) -> bool:
     """Test if a puzzle has a unique solution under a given set of clues."""
+    vid_map = puzzle._vid_map
+    base_constraints = puzzle._int_constraints
+    if vid_map is not None and base_constraints is not None:
+        compiled_clues: list[tuple[tuple[int, ...], ...]] = []
+        all_int = True
+        for clue in clues:
+            cc = puzzle.compile_clue_int(clue)
+            if cc is None:
+                all_int = False
+                break
+            compiled_clues.append(cc)
+
+        if all_int:
+            clauses: list[tuple[int, ...]] = list(base_constraints)
+            for cc in compiled_clues:
+                clauses.extend(cc)
+
+            if use_known_solution and puzzle.solution is not None:
+                # Known solution is guaranteed to satisfy all base + candidate clues;
+                # forbidding it yields UNSAT iff the puzzle has a unique solution.
+                clauses.append(tuple(-vid_map[(lit, h)] for lit, h in puzzle.solution.items()))
+                return pycosat.solve(clauses) == "UNSAT"
+
+            sol1 = pycosat.solve(clauses)
+            if not isinstance(sol1, list):
+                return False
+            clauses.append(tuple(-lit for lit in sol1 if lit > 0))
+            return pycosat.solve(clauses) == "UNSAT"
 
     with puzzle.with_clues(clues):
         # print(f"Testing puzzle with {len(puzzle.clues)} clues")
         solutions = itersolve(puzzle.as_cnf())
-        _first_solution = next(solutions)
+        next(solutions)
 
         # test if second solution exists or not; if it doesn't, uniquely solvable
         if next(solutions, None) is None:
@@ -144,43 +197,35 @@ def has_unique_solution(puzzle: Puzzle, clues: Iterable[Clue]) -> bool:
             return False
 
 
-def try_to_remove(puzzle: Puzzle, clues: set[Clue], n: int, must_have=set()) -> set[Clue]:
+def try_to_remove(
+    puzzle: Puzzle,
+    clues: set[Clue],
+    n: int,
+    must_have=set(),
+    sort_keys: Optional[dict[Clue, str]] = None,
+) -> set[Clue]:
     """
     Attempt to remove n clues from a set of candidate clues; if we are able to, return the new,
     smaller set of clues. If not, return the original set.
     """
-
-    def weight(clue: Clue) -> float:
-        # relative probabilities of each type of clue being selected for removal
-        weights: dict[Type[Clue], float] = {
-            not_at: 0.75,
-            found_at: 0.75,
-            same_house: 0.75,
-            beside: 1.2,
-            left_of: 1.2,
-            right_of: 1.2,
-            one_between: 1.5,
-            two_between: 1.5,
-        }
-
-        return weights.get(type(clue), 1)
-
-    # sorted, no hash randomization
-    weights = [weight(clue) for clue in sorted(clues)]
-    candidates: set[Clue] = set(puzzle.rng.choices(sorted(clues), weights, k=n))
+    ordered = sorted(clues, key=sort_keys.__getitem__) if sort_keys is not None else sorted(clues)
+    weights = [_CLUE_WEIGHTS.get(type(clue), 1) for clue in ordered]
+    candidates: set[Clue] = set(puzzle.rng.choices(ordered, weights, k=n))
     candidates = candidates - must_have
-    clues = clues.difference(candidates)
-    if has_unique_solution(puzzle, clues):
-        # print(f"Removed {len(candidates)} clues.")
-        return clues
+    nxt = clues.difference(candidates)
+    if has_unique_solution(puzzle, nxt, use_known_solution=True):
+        return nxt
 
     # we needed at least one of those, add them all back
-    clues = clues | candidates
-    return clues
+    return nxt | candidates
 
 
 def reduce_individually(
-    puzzle: Puzzle, clues: set[Clue], removed: set[Clue], must_have=set()
+    puzzle: Puzzle,
+    clues: set[Clue],
+    removed: set[Clue],
+    must_have=set(),
+    sort_keys: Optional[dict[Clue, str]] = None,
 ) -> tuple[set[Clue], set[Clue]]:
     """
     Attempt to remove each candidate clue one by one.
@@ -188,13 +233,12 @@ def reduce_individually(
     The sets `clues` and `removed` are modified in-place. Unnecessary clues get removed from `clues`
     and added to `removed`. If no clues can be removed, we return the original two sets.
     """
-
-    candidates = puzzle.rng.sample(sorted(clues), len(clues))
+    ordered = sorted(clues, key=sort_keys.__getitem__) if sort_keys is not None else sorted(clues)
+    candidates = puzzle.rng.sample(ordered, len(ordered))
     for clue in candidates:
         if clue not in must_have:
             clues.remove(clue)
-            if has_unique_solution(puzzle, clues):
-                # print(f"Removed {clue=}")
+            if has_unique_solution(puzzle, clues, use_known_solution=True):
                 removed.add(clue)
                 continue  # we were fine to remove this clue
         clues.add(clue)
@@ -205,70 +249,30 @@ def reduce_individually(
 def reduce_clues(puzzle: Puzzle, clues: set[Clue], must_have=set()) -> tuple[set[Clue], set[Clue]]:
     """
     Reduce a set of clues to a minimally solvable set.
-
-    A minimally solvable 5-house, 4-attribute puzzle takes between 10 and 20 clues to solve. The
-    original set of clues will likely be in the hundreds, and the majority are likely to be
-    redundant. We can quickly reduce the set of clues by batch removing clues from the large
-    candidate pool.
-
-    The algorithm for batch reduction:
-     1. shuffle all the clues
-     2. attempt to remove 10% of the clues; with this 90%-clue set, test if the puzzle is solvable.
-     3a. if yes: keep them removed, go back to 2 and repeat
-     3b. if no: add them back, keep going to 4
-     4. the same as step (3), but this time trying to remove 5% of the clues
-     5. the same as step (3), but this time trying to remove a single clue
-
-    After we've tried and failed to remove a *single* clue, then the (first part of the) reduction
-    algorithm is done; having that clue was necessary for us to have a unique solution. This doesn't
-    necessarily mean that *all* the clues are need, though, which is what the secondary reduction
-    is for.
-
-    The *secondary reduction process* is much simpler: now that the set is narrowed substantially,
-    we can be more brute-forcey. Attempt to remove each clue and see if the puzzle is still
-    solvable.
-
-    However, the secondary reduction process can result in a puzzle that is *too hard* to solve
-    (though technically uniquely solvable by a computer or sufficiently skilled human). This
-    algorithm returns a second set of clues that were removed during the secondary reduction
-    process. These can be thought of as extra clues to add or hints to give to anyone solving the
-    puzzle.
-
     """
+    sort_keys = {clue: str(clue) for clue in clues}
 
     # this is a stupid way to shuffle the set of clues without modifying it
     minimal_clues = set(puzzle.rng.sample(list(clues), k=len(clues)))
     while True:
-        # print(f"There are {len(minimal_clues)} clues in ba sing se")
-
-        # Walrus time!
-        #
-        # If the size of minimal_clues before we try to remove some clues is greater than the size
-        # after, then those clues were fine to remove. Go back to the top of the loop and keep
-        # removing more. But if the size is the same, we needed some of those clues. Try to remove
-        # a smaller amount.
-        #
-        # We use the walrus operator to update minimal_clues in place during the comparison. It'll
-        # either be a reduced set of clues or the original set of clues.
         if len(minimal_clues) > len(
-            (minimal_clues := try_to_remove(puzzle, minimal_clues, len(minimal_clues) // 10, must_have))
+            (minimal_clues := try_to_remove(puzzle, minimal_clues, len(minimal_clues) // 10, must_have, sort_keys))
         ):
             continue
 
         if len(minimal_clues) != len(
-            (minimal_clues := try_to_remove(puzzle, minimal_clues, len(minimal_clues) // 20, must_have))
+            (minimal_clues := try_to_remove(puzzle, minimal_clues, len(minimal_clues) // 20, must_have, sort_keys))
         ):
             continue
 
-        if len(minimal_clues) == len((minimal_clues := try_to_remove(puzzle, minimal_clues, 1, must_have))):
+        if len(minimal_clues) == len((minimal_clues := try_to_remove(puzzle, minimal_clues, 1, must_have, sort_keys))):
             break
 
     # secondary reduction time! While we can still remove clues, do so; then we're done.
-    # print(f"Starting the secondary reduction.")
     removed_clues: set[Clue] = set()
     while True:
         minimal_clues_size = len(minimal_clues)
-        minimal_clues, removed_clues = reduce_individually(puzzle, minimal_clues, removed_clues, must_have)
+        minimal_clues, removed_clues = reduce_individually(puzzle, minimal_clues, removed_clues, must_have, sort_keys)
         if len(minimal_clues) == minimal_clues_size:
             # cannot reduce anymore
             break
@@ -352,6 +356,21 @@ def wrap_up_dict(rng: Random, random_elements, solution, puzzle, reduced, extra_
 
 
 def check_correctness(p: Puzzle) -> bool:
+    if p._vid_map is not None and p._int_constraints is not None and p.solution is not None:
+        sol_pos = {p._vid_map[(k, v)] for k, v in p.solution.items()}
+        for clause in p._int_constraints:
+            if not any((lit > 0 and lit in sol_pos) or (lit < 0 and -lit not in sol_pos) for lit in clause):
+                return False
+        for clue in p.clues:
+            cc = p.compile_clue_int(clue)
+            if cc is None:
+                break
+            for clause in cc:
+                if not any((lit > 0 and lit in sol_pos) or (lit < 0 and -lit not in sol_pos) for lit in clause):
+                    return False
+        else:
+            return True
+
     solutions = itersolve(p.as_cnf())
     _first_solution = next(solutions)
     solution_set = [f"{str(k)} {v}" for k, v in p.solution.items()]
@@ -387,7 +406,7 @@ def generate_puzzle(rng: Random, K=2, M=3) -> tuple[OrderedDict, Puzzle]:
     for clue in reduced:
         puzzle.add_clue(clue)
 
-    assert has_unique_solution(puzzle, puzzle.clues)
+    assert has_unique_solution(puzzle, puzzle.clues, use_known_solution=True)
     assert check_correctness(puzzle)
     all_in_one = wrap_up_dict(rng, random_elements, solution, puzzle, reduced, extra_clues, context, K, M)
     return all_in_one, puzzle
