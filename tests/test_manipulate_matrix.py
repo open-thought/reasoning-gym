@@ -225,6 +225,34 @@ def test_manipulate_matrix_score_answer():
     assert dataset.score_answer(answer, entry) == 0.0
 
 
+def test_manipulate_matrix_prompt_gives_direction():
+    """The prompt must say which way each rotation and mirror goes"""
+    dataset = ManipulateMatrixDataset(ManipulateMatrixConfig(min_transforms=1, max_transforms=1, seed=42, size=200))
+    seen = set()
+
+    for item in dataset:
+        matrix = item["metadata"]["matrix"]
+        operation = item["metadata"]["operations"][0]
+
+        if operation["transform"] == "hmirror":
+            assert "(the top row becomes the bottom row)" in item["question"]
+            assert item["metadata"]["solution"][-1] == matrix[0]
+        elif operation["transform"] == "vmirror":
+            assert "(the left column becomes the right column)" in item["question"]
+            assert [row[-1] for row in item["metadata"]["solution"]] == [row[0] for row in matrix]
+        elif operation["transform"] == "rotate" and operation["degrees"] == "90":
+            assert "90 degrees clockwise" in item["question"]
+            assert [row[-1] for row in item["metadata"]["solution"]] == matrix[0]
+        elif operation["transform"] == "rotate" and operation["degrees"] == "270":
+            assert "270 degrees clockwise" in item["question"]
+            assert [row[0] for row in item["metadata"]["solution"]] == matrix[0][::-1]
+        else:
+            continue
+        seen.add((operation["transform"], operation.get("degrees")))
+
+    assert seen == {("hmirror", None), ("vmirror", None), ("rotate", "90"), ("rotate", "270")}
+
+
 def test_manipulate_matrix_curriculum():
     curriculum = ManipulateMatrixCurriculum()
 

@@ -227,17 +227,27 @@ class ManipulateMatrixDataset(ProceduralDataset):
                     {
                         "transform": transform,
                         "degrees": rotation,
-                        "instruction": f"- Rotate the matrix {rotation} degrees",
+                        "instruction": f"- Rotate the matrix {rotation} degrees clockwise",
                     }
                 )
             # Horizontal mirror
             if transform == "hmirror":
                 answer = self._hmirror(answer)
-                operations.append({"transform": transform, "instruction": "- Horizontally mirror the matrix"})
+                operations.append(
+                    {
+                        "transform": transform,
+                        "instruction": "- Horizontally mirror the matrix (the top row becomes the bottom row)",
+                    }
+                )
             # Vertical mirror
             if transform == "vmirror":
                 answer = self._vmirror(answer)
-                operations.append({"transform": transform, "instruction": "- Vertically mirror the matrix"})
+                operations.append(
+                    {
+                        "transform": transform,
+                        "instruction": "- Vertically mirror the matrix (the left column becomes the right column)",
+                    }
+                )
             # Diagonal mirror
             if transform == "dmirror":
                 answer = self._dmirror(answer)
