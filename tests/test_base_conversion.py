@@ -169,6 +169,20 @@ def test_base_conversion_formatting():
         assert "use lowercase letters" in item["question"]
 
 
+def test_base_conversion_zero():
+    """Test that zero is written as 0 in every base"""
+    config = BaseConversionConfig(min_base=2, max_base=16, min_value=0, max_value=1, size=100, seed=42)
+    dataset = BaseConversionDataset(config)
+
+    zero_items = [item for item in dataset if item["metadata"]["decimal_value"] == 0]
+    assert len(zero_items) > 0
+    for item in zero_items:
+        assert item["metadata"]["source_repr"] == "0"
+        assert " number 0 to " in item["question"]
+        assert item["answer"] == "0"
+        assert dataset.score_answer("0", item) == 1.0
+
+
 def test_base_conversion_curriculum():
     curriculum = BaseConversionCurriculum()
 
