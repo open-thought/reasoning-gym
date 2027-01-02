@@ -126,7 +126,7 @@ def test_caesar_cipher_curriculum():
     curriculum.increment_attr_level("words")
     cfg = curriculum.generate_configuration(base_value)
     assert cfg.min_rotation == 5
-    assert cfg.max_rotation == 50
+    assert cfg.max_rotation == 25
     assert cfg.min_words == 5
     assert cfg.max_words == 50
 
@@ -137,3 +137,13 @@ def test_caesar_cipher_curriculum():
     assert cfg.max_rotation == 25
     assert cfg.min_words == 5
     assert cfg.max_words == 25
+
+
+def test_caesar_cipher_curriculum_levels_are_valid():
+    """Every curriculum level builds a dataset"""
+    curriculum = CaesarCipherCurriculum()
+    for level in range(max(len(attr.levels) for attr in curriculum.attributes.values())):
+        curriculum.set_global_level(level)
+        dataset = CaesarCipherDataset(curriculum.generate_configuration({"size": 2, "seed": 1}))
+        for item in dataset:
+            assert dataset.score_answer(item["answer"], item) == 1.0
