@@ -19,6 +19,7 @@ QUESTION_TEMPLATE = """There are nine different blocks [A] [B] [C] {{A}} {{B}} {
 6. Two {{B}} can be combined to form one (C).
 
 Given a certain number of initial blocks, your job is to cycle through the rules 1-6 above, synthesizing new blocks until no more rules can be applied, or until a state (counts of each block type) is repeated.
+After you make use of a rule, you should update the counts of each block type accordingly, and then restart the process from rule 1.
 In the case a state is repeated the answer is the state before the repetition!
 
 The output should be the count of each block type after the rules have been applied in the order they are listed above.
