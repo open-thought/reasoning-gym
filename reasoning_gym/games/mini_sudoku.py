@@ -1,6 +1,5 @@
 """Mini Sudoku (4x4) puzzle generator"""
 
-import copy
 from dataclasses import dataclass
 from random import Random
 from typing import Any, Optional
@@ -9,6 +8,21 @@ from ..coaching import BaseCurriculum, RangeAttributeDefinition
 from ..factory import ProceduralDataset, register_dataset
 
 DATASET_NAME = "mini_sudoku"
+
+# Bit i (1 << d for d in 1..4) represents digit d in a 4x4 Mini Sudoku cell.
+_ALL_DIGITS_MASK = 0x1E
+_ROW_OF = tuple(i // 4 for i in range(16))
+_COL_OF = tuple(i % 4 for i in range(16))
+_BOX_OF = tuple((i // 8) * 2 + (i % 4) // 2 for i in range(16))
+_PEERS = tuple(
+    tuple(
+        p
+        for p in range(16)
+        if p != i and (_ROW_OF[p] == _ROW_OF[i] or _COL_OF[p] == _COL_OF[i] or _BOX_OF[p] == _BOX_OF[i])
+    )
+    for i in range(16)
+)
+_CELL_STR = ("_", "1", "2", "3", "4")
 
 
 @dataclass
@@ -51,15 +65,13 @@ class MiniSudokuDataset(ProceduralDataset):
 
     def _is_valid(self, board: list[list[int]], row: int, col: int, num: int) -> bool:
         """Check if number can be placed at position"""
-        # Check row
         if num in board[row]:
             return False
 
-        # Check column
-        if num in [board[i][col] for i in range(4)]:
-            return False
+        for i in range(4):
+            if board[i][col] == num:
+                return False
 
-        # Check 2x2 box
         box_row, box_col = 2 * (row // 2), 2 * (col // 2)
         for i in range(box_row, box_row + 2):
             for j in range(box_col, box_col + 2):
@@ -68,19 +80,61 @@ class MiniSudokuDataset(ProceduralDataset):
         return True
 
     def _solve(self, board: list[list[int]]) -> bool:
-        """Solve mini sudoku using backtracking"""
-        empty = self._find_empty(board)
-        if not empty:
+        """Solve mini sudoku in-place using bitmask backtracking in row-major digit order."""
+        all_mask = _ALL_DIGITS_MASK
+        row_of = _ROW_OF
+        col_of = _COL_OF
+        box_of = _BOX_OF
+
+        row_mask = [0] * 4
+        col_mask = [0] * 4
+        box_mask = [0] * 4
+        empties: list[int] = []
+
+        for r in range(4):
+            row = board[r]
+            rn = r * 4
+            for c in range(4):
+                v = row[c]
+                idx = rn + c
+                if v:
+                    bit = 1 << v
+                    b = box_of[idx]
+                    if (row_mask[r] | col_mask[c] | box_mask[b]) & bit:
+                        return False
+                    row_mask[r] |= bit
+                    col_mask[c] |= bit
+                    box_mask[b] |= bit
+                else:
+                    empties.append(idx)
+
+        num_empty = len(empties)
+        if num_empty == 0:
             return True
 
-        row, col = empty
-        for num in range(1, 5):
-            if self._is_valid(board, row, col, num):
-                board[row][col] = num
-                if self._solve(board):
+        def dfs(pos: int) -> bool:
+            if pos == num_empty:
+                return True
+            idx = empties[pos]
+            r = row_of[idx]
+            c = col_of[idx]
+            b = box_of[idx]
+            avail = all_mask & ~(row_mask[r] | col_mask[c] | box_mask[b])
+            while avail:
+                bit = avail & -avail
+                avail ^= bit
+                row_mask[r] |= bit
+                col_mask[c] |= bit
+                box_mask[b] |= bit
+                if dfs(pos + 1):
+                    board[r][c] = bit.bit_length() - 1
                     return True
-                board[row][col] = 0
-        return False
+                row_mask[r] ^= bit
+                col_mask[c] ^= bit
+                box_mask[b] ^= bit
+            return False
+
+        return dfs(0)
 
     def _find_empty(self, board: list[list[int]]) -> Optional[tuple[int, int]]:
         """Find an empty cell"""
@@ -92,15 +146,10 @@ class MiniSudokuDataset(ProceduralDataset):
 
     def _generate_solved_board(self, rng: Random) -> list[list[int]]:
         """Generate a complete solved mini sudoku board"""
-        board = [[0] * 4 for _ in range(4)]
-
         # Try multiple times to generate a valid board
         max_attempts = 100
         for _ in range(max_attempts):
-            # Start fresh
-            for i in range(4):
-                for j in range(4):
-                    board[i][j] = 0
+            board = [[0] * 4 for _ in range(4)]
 
             # Fill diagonal boxes first (they are independent)
             for i in range(0, 4, 2):
@@ -119,39 +168,277 @@ class MiniSudokuDataset(ProceduralDataset):
         raise RuntimeError("Failed to generate valid mini sudoku board")
 
     def _count_solutions(self, board: list[list[int]], limit: int = 2) -> int:
-        """Count the number of solutions for a given board"""
+        """Count the number of solutions for a given board (up to limit)."""
+        if limit <= 0:
+            return 0
 
-        def _count_solutions_helper(board: list[list[int]]) -> int:
-            empty = self._find_empty(board)
-            if not empty:
+        all_mask = _ALL_DIGITS_MASK
+        row_of = _ROW_OF
+        col_of = _COL_OF
+        box_of = _BOX_OF
+        peers = _PEERS
+
+        row_mask = [0] * 4
+        col_mask = [0] * 4
+        box_mask = [0] * 4
+        cand = [0] * 16
+        empties: list[int] = []
+
+        for r in range(4):
+            row = board[r]
+            rn = r * 4
+            for c in range(4):
+                v = row[c]
+                idx = rn + c
+                if v:
+                    bit = 1 << v
+                    b = box_of[idx]
+                    if (row_mask[r] | col_mask[c] | box_mask[b]) & bit:
+                        return 0
+                    row_mask[r] |= bit
+                    col_mask[c] |= bit
+                    box_mask[b] |= bit
+                else:
+                    empties.append(idx)
+
+        init_singles: list[int] = []
+        for idx in empties:
+            m = all_mask & ~(row_mask[row_of[idx]] | col_mask[col_of[idx]] | box_mask[box_of[idx]])
+            if m == 0:
+                return 0
+            cand[idx] = m
+            if not (m & (m - 1)):
+                init_singles.append(idx)
+
+        def search(
+            c_state: list[int],
+            r_state: list[int],
+            c_mask: list[int],
+            b_mask: list[int],
+            rem_empties: list[int],
+            singles: list[int],
+            remaining: int,
+        ) -> int:
+            while singles:
+                idx = singles.pop()
+                m = c_state[idx]
+                if m == 0 or (m & (m - 1)):
+                    continue
+                r = row_of[idx]
+                c = col_of[idx]
+                b = box_of[idx]
+                if (r_state[r] | c_mask[c] | b_mask[b]) & m:
+                    return 0
+                c_state[idx] = 0
+                r_state[r] |= m
+                c_mask[c] |= m
+                b_mask[b] |= m
+                for p in peers[idx]:
+                    pm = c_state[p]
+                    if pm & m:
+                        pm ^= m
+                        c_state[p] = pm
+                        if pm == 0:
+                            return 0
+                        if not (pm & (pm - 1)):
+                            singles.append(p)
+
+            next_empties = [idx for idx in rem_empties if c_state[idx]]
+            if not next_empties:
                 return 1
 
-            row, col = empty
-            count = 0
-            for num in range(1, 5):
-                if self._is_valid(board, row, col, num):
-                    board[row][col] = num
-                    count += _count_solutions_helper(board)
-                    if count >= limit:
-                        return count
-                    board[row][col] = 0
-            return count
+            best_idx = next_empties[0]
+            best_m = c_state[best_idx]
+            best_cnt = best_m.bit_count()
+            for idx in next_empties[1:]:
+                m = c_state[idx]
+                cnt = m.bit_count()
+                if cnt < best_cnt:
+                    best_cnt = cnt
+                    best_idx = idx
+                    best_m = m
+                    if cnt == 2:
+                        break
 
-        return _count_solutions_helper(board)
+            total = 0
+            avail = best_m
+            while avail:
+                bit = avail & -avail
+                avail ^= bit
+                nc = c_state[:]
+                nr = r_state[:]
+                nl = c_mask[:]
+                nb = b_mask[:]
+                nc[best_idx] = bit
+                total += search(nc, nr, nl, nb, next_empties, [best_idx], remaining - total)
+                if total >= remaining:
+                    return remaining
+            return total
+
+        return search(cand, row_mask, col_mask, box_mask, empties, init_singles, limit)
+
+    def _has_alternative_solution(
+        self,
+        solved_bits: list[int],
+        row_mask: list[int],
+        col_mask: list[int],
+        box_mask: list[int],
+        empties: list[int],
+    ) -> bool:
+        """Return True iff the 4x4 puzzle (known to admit solved_bits) has another valid solution."""
+        all_mask = _ALL_DIGITS_MASK
+        row_of = _ROW_OF
+        col_of = _COL_OF
+        box_of = _BOX_OF
+        peers = _PEERS
+
+        cand = [0] * 16
+        init_singles: list[int] = []
+        for idx in empties:
+            m = all_mask & ~(row_mask[row_of[idx]] | col_mask[col_of[idx]] | box_mask[box_of[idx]])
+            if m == 0:
+                return False
+            cand[idx] = m
+            if not (m & (m - 1)):
+                init_singles.append(idx)
+
+        def search(
+            c_state: list[int],
+            r_state: list[int],
+            c_mask: list[int],
+            b_mask: list[int],
+            rem_empties: list[int],
+            singles: list[int],
+            differs: bool,
+        ) -> bool:
+            while singles:
+                idx = singles.pop()
+                m = c_state[idx]
+                if m == 0 or (m & (m - 1)):
+                    continue
+                r = row_of[idx]
+                c = col_of[idx]
+                b = box_of[idx]
+                if (r_state[r] | c_mask[c] | b_mask[b]) & m:
+                    return False
+                c_state[idx] = 0
+                r_state[r] |= m
+                c_mask[c] |= m
+                b_mask[b] |= m
+                for p in peers[idx]:
+                    pm = c_state[p]
+                    if pm & m:
+                        pm ^= m
+                        c_state[p] = pm
+                        if pm == 0:
+                            return False
+                        if not (pm & (pm - 1)):
+                            singles.append(p)
+
+            next_empties: list[int] = []
+            any_can_differ = False
+            for idx in rem_empties:
+                m = c_state[idx]
+                if m:
+                    next_empties.append(idx)
+                    if m != solved_bits[idx]:
+                        any_can_differ = True
+
+            if not next_empties:
+                return differs
+
+            if not any_can_differ and not differs:
+                return False
+
+            best_idx = next_empties[0]
+            best_m = c_state[best_idx]
+            best_cnt = best_m.bit_count()
+            for idx in next_empties[1:]:
+                m = c_state[idx]
+                cnt = m.bit_count()
+                if cnt < best_cnt:
+                    best_cnt = cnt
+                    best_idx = idx
+                    best_m = m
+                    if cnt == 2:
+                        break
+
+            if not differs:
+                s_bit = solved_bits[best_idx]
+                alt = best_m ^ s_bit
+                while alt:
+                    bit = alt & -alt
+                    alt ^= bit
+                    nc = c_state[:]
+                    nr = r_state[:]
+                    nl = c_mask[:]
+                    nb = b_mask[:]
+                    nc[best_idx] = bit
+                    if search(nc, nr, nl, nb, next_empties, [best_idx], True):
+                        return True
+                nc = c_state[:]
+                nr = r_state[:]
+                nl = c_mask[:]
+                nb = b_mask[:]
+                nc[best_idx] = s_bit
+                return search(nc, nr, nl, nb, next_empties, [best_idx], False)
+
+            avail = best_m
+            while avail:
+                bit = avail & -avail
+                avail ^= bit
+                nc = c_state[:]
+                nr = r_state[:]
+                nl = c_mask[:]
+                nb = b_mask[:]
+                nc[best_idx] = bit
+                if search(nc, nr, nl, nb, next_empties, [best_idx], True):
+                    return True
+            return False
+
+        return search(cand, row_mask[:], col_mask[:], box_mask[:], empties, init_singles, False)
 
     def _create_puzzle(self, solved_board: list[list[int]], num_empty: int, rng: Random) -> list[list[int]]:
         """Create puzzle by removing numbers from solved board"""
         puzzle = [row[:] for row in solved_board]
-        cells = [(i, j) for i in range(4) for j in range(4)]
+        solved_bits = [1 << v for row in solved_board for v in row]
+        row_of = _ROW_OF
+        col_of = _COL_OF
+        box_of = _BOX_OF
+        all_mask = _ALL_DIGITS_MASK
+
+        row_mask = [0] * 4
+        col_mask = [0] * 4
+        box_mask = [0] * 4
+        empties: list[int] = []
+        for idx, bit in enumerate(solved_bits):
+            row_mask[row_of[idx]] |= bit
+            col_mask[col_of[idx]] |= bit
+            box_mask[box_of[idx]] |= bit
+
+        cells = list(range(16))
         rng.shuffle(cells)
         num_removed = 0
 
-        for i, j in cells:
+        for idx in cells:
+            i, j = divmod(idx, 4)
             saved = puzzle[i][j]
+            bit = solved_bits[idx]
+            r = row_of[idx]
+            c = col_of[idx]
+            b = box_of[idx]
             puzzle[i][j] = 0
-            puzzle_copy = copy.deepcopy(puzzle)
-            # Check if removing this clue breaks uniqueness
-            if self._count_solutions(puzzle_copy) > 1:
+            row_mask[r] ^= bit
+            col_mask[c] ^= bit
+            box_mask[b] ^= bit
+            empties.append(idx)
+
+            avail = all_mask & ~(row_mask[r] | col_mask[c] | box_mask[b])
+            if avail != bit and self._has_alternative_solution(solved_bits, row_mask, col_mask, box_mask, empties):
+                row_mask[r] |= bit
+                col_mask[c] |= bit
+                box_mask[b] |= bit
+                empties.pop()
                 puzzle[i][j] = saved
             else:
                 num_removed += 1
@@ -162,7 +449,8 @@ class MiniSudokuDataset(ProceduralDataset):
 
     def _board_to_string(self, board: list[list[int]]) -> str:
         """Convert board to string representation"""
-        return "\n".join(" ".join(str(x) if x != 0 else "_" for x in row) for row in board)
+        cell_str = _CELL_STR
+        return "\n".join(" ".join(map(cell_str.__getitem__, row)) for row in board)
 
     def __getitem__(self, idx: int) -> dict:
         """Generate a single mini sudoku puzzle"""
