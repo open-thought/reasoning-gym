@@ -49,3 +49,13 @@ def test_mg_curriculum():
     curriculum.increment_attr_level("size_x")
     increased_cfg = curriculum.generate_configuration(base_value)
     assert increased_cfg.size_x == 40
+
+
+def test_modulo_grid_curriculum_levels_are_valid():
+    """Every curriculum level builds a dataset"""
+    curriculum = ModuloGridCurriculum()
+    for level in range(max(len(attr.levels) for attr in curriculum.attributes.values())):
+        curriculum.set_global_level(level)
+        dataset = ModuloGridDataset(curriculum.generate_configuration({"size": 2, "seed": 1}))
+        for item in dataset:
+            assert dataset.score_answer(item["answer"], item) == 1.0

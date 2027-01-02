@@ -86,3 +86,13 @@ def test_rubiks_cube_curriculum():
     partially_decreased_cfg = curriculum.generate_configuration(base_value)
     assert partially_decreased_cfg.cube_size == 3
     assert partially_decreased_cfg.min_scramble_steps == 3 and partially_decreased_cfg.max_scramble_steps == 25
+
+
+def test_rubiks_cube_curriculum_levels_are_valid():
+    """Every curriculum level builds a dataset"""
+    curriculum = RubiksCubeCurriculum()
+    for level in range(max(len(attr.levels) for attr in curriculum.attributes.values())):
+        curriculum.set_global_level(level)
+        dataset = RubiksCubeDataset(curriculum.generate_configuration({"size": 2, "seed": 1}))
+        for item in dataset:
+            assert item["metadata"]["cube_size"] == dataset.config.cube_size
