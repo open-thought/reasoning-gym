@@ -166,3 +166,21 @@ def test_rush_hour_curriculum():
     curriculum.decrement_attr_level("moves")
     partially_decreased_cfg = curriculum.generate_configuration(base_value)
     assert partially_decreased_cfg.min_moves == 5 and partially_decreased_cfg.max_moves == 25
+
+
+def test_score_answer_handles_huge_step_counts():
+    """Large move counts must terminate immediately without hanging."""
+    dataset = RushHourDataset(RushHourConfig(seed=42))
+    entry = dataset[14]
+
+    assert dataset.score_answer("A+1000000000", entry) == 0.01
+    assert dataset.score_answer("A-1000000000", entry) == 0.01
+    assert dataset.score_answer("A+" + "9" * 100, entry) == 0.01
+    assert dataset.score_answer("A+" + "9" * 5000, entry) == 0.0
+
+    # Board.move itself should also stop once blocked or at the board edge
+    board = Board(entry["metadata"]["board_config"])
+    board.move("A", 10**18)
+    assert not board.solved
+    board.move("A", -(10**18))
+    assert not board.solved
