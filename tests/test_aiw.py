@@ -93,6 +93,27 @@ def test_aiw_colleagues_counts_both_circles(max_entities):
         assert int(item["answer"]) == expected
 
 
+@pytest.mark.parametrize("max_entities", [1, 6])
+def test_aiw_siblings_question_is_about_her_brother(max_entities):
+    config = AliceInWonderlandConfig(
+        task_types=[TaskType.SIBLINGS], task_type_weights=[1.0], max_entities=max_entities, size=100, seed=42
+    )
+    named_brothers = 0
+    for item in AliceInWonderlandDataset(config):
+        question = item["question"]
+        female_name = question.split()[0]
+        male_names = [name for name in config.male_names if re.search(rf"\b{name}\b", question)]
+        if male_names:
+            # A man the question names must be introduced as her brother
+            named_brothers += 1
+            assert f"How many sisters does {male_names[0]}, a brother of {female_name}, have?" in question
+        else:
+            assert f"How many sisters does {female_name}'s brother have?" in question
+        assert int(item["answer"]) == int(re.search(r"(\d+) sisters", question).group(1)) + 1
+
+    assert 0 < named_brothers < 100
+
+
 def test_aiw_iteration():
     """Test that iteration works correctly"""
     config = AliceInWonderlandConfig(size=5, seed=42)
