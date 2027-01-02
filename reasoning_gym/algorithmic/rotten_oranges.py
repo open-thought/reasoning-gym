@@ -4,13 +4,14 @@ A popular Leetcode problem:
 https://leetcode.com/problems/rotting-oranges/description/
 """
 
-from collections import deque
 from dataclasses import dataclass
 from random import Random
 from typing import Optional
 
 from ..coaching import BaseCurriculum, RangeAttributeDefinition
 from ..factory import ProceduralDataset, register_dataset
+
+_CELL_STR = ("0", "1", "2")
 
 QUESTION_TEMPLATE = """You are given an n x n grid where each cell can have one of three values:
 - 0 representing an empty cell
@@ -57,57 +58,82 @@ class RottenOrangesDataset(ProceduralDataset):
 
     def _matrix_to_str(self, matrix: list[list[int]]) -> str:
         """Get a string representation of the matrix"""
-        return "\n".join(" ".join(str(x) for x in row) for row in matrix)
+        cell_str = _CELL_STR
+        return "\n".join(" ".join(map(cell_str.__getitem__, row)) for row in matrix)
 
     def _get_initial_matrix(self, rng: Random, n: int) -> list[list[int]]:
         """Generate a random matrix with oranges"""
         matrix = [[0] * n for _ in range(n)]
+        p_oranges = self.config.p_oranges
+        p_rotten = self.config.p_rotten
+        rand = rng.random
         for i in range(n):
+            row = matrix[i]
             for j in range(n):
-                if rng.random() < self.config.p_oranges:
-                    matrix[i][j] = 1
-                    if rng.random() < self.config.p_rotten:
-                        matrix[i][j] = 2
+                if rand() < p_oranges:
+                    row[j] = 2 if rand() < p_rotten else 1
         return matrix
 
     def _get_answer(self, matrix: list[list[int]]) -> int:
-        """Calculate the number of steps it takes for all oranges to rot"""
-        ROWS, COLS = len(matrix), len(matrix[0])
-        DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]]
+        """Calculate the number of steps it takes for all oranges to rot."""
+        rows, cols = len(matrix), len(matrix[0])
+        stride = cols + 2
 
-        q, visited = deque(), set()
-        infected, healthy, clock = 0, 0, 0
+        # 1-cell zero-padded flat buffer: 0 = empty, 1 = fresh, 2 = rotten.
+        buf = bytearray(stride * (rows + 2))
+        frontier: list[int] = []
+        append_init = frontier.append
+        healthy = 0
 
-        for r in range(ROWS):
-            for c in range(COLS):
-                if matrix[r][c] == 2:
-                    visited.add((r, c))
-                    q.append((r, c))
-                elif matrix[r][c] == 1:
+        off = stride + 1
+        for row in matrix:
+            for c, val in enumerate(row):
+                if val == 1:
+                    buf[off + c] = 1
                     healthy += 1
+                elif val == 2:
+                    buf[off + c] = 2
+                    append_init(off + c)
+            off += stride
 
-        while True:
-            temp = deque()
-            while q:
-                r, c = q.popleft()
-                for dr, dc in DIRS:
-                    new_r, new_c = r + dr, c + dc
-                    if (
-                        0 <= new_r < ROWS
-                        and 0 <= new_c < COLS
-                        and (new_r, new_c) not in visited
-                        and matrix[new_r][new_c] == 1
-                    ):
-                        infected += 1
-                        visited.add((new_r, new_c))
-                        temp.append((new_r, new_c))
-            if temp:
-                q = temp
-            else:
+        if healthy == 0:
+            return 0
+        if not frontier:
+            return -1
+
+        clock = 0
+        while frontier:
+            next_frontier: list[int] = []
+            append = next_frontier.append
+            for pos in frontier:
+                npos = pos - stride
+                if buf[npos] == 1:
+                    buf[npos] = 2
+                    healthy -= 1
+                    append(npos)
+                npos = pos + stride
+                if buf[npos] == 1:
+                    buf[npos] = 2
+                    healthy -= 1
+                    append(npos)
+                npos = pos - 1
+                if buf[npos] == 1:
+                    buf[npos] = 2
+                    healthy -= 1
+                    append(npos)
+                npos = pos + 1
+                if buf[npos] == 1:
+                    buf[npos] = 2
+                    healthy -= 1
+                    append(npos)
+            if not next_frontier:
                 break
+            frontier = next_frontier
             clock += 1
+            if healthy == 0:
+                return clock
 
-        return clock if infected == healthy else -1
+        return clock if healthy == 0 else -1
 
     def __getitem__(self, idx: int) -> dict:
         """Generate a single Rotten Oranges question"""

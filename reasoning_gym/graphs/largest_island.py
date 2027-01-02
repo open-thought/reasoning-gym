@@ -4,7 +4,6 @@ A popular Leetcode problem:
 https://leetcode.com/problems/max-area-of-island/description/
 """
 
-from collections import deque
 from dataclasses import dataclass
 from random import Random
 from typing import Optional
@@ -24,6 +23,7 @@ Return the maximum area of an island in grid. If there is no island, return 0.
 """
 
 DATASET_NAME = "largest_island"
+_CELL_STR = ("0", "1")
 
 
 @dataclass
@@ -71,12 +71,13 @@ class LargestIslandDataset(ProceduralDataset):
         def create_island():
             r, c = rng.randint(0, rows - 1), rng.randint(0, cols - 1)
             capped_size = min(rng.randint(self.config.min_island_size, self.config.max_island_size), rows * cols)
+            shuffle = rng.shuffle
             for _ in range(capped_size):
                 grid[r][c] = 1
-                rng.shuffle(directions)
+                shuffle(directions)
                 for dr, dc in directions:
                     new_r, new_c = r + dr, c + dc
-                    if self._is_valid_cell(new_r, new_c, rows, cols) and grid[new_r][new_c] == 0:
+                    if 0 <= new_r < rows and 0 <= new_c < cols and grid[new_r][new_c] == 0:
                         r, c = new_r, new_c
                         break
 
@@ -86,40 +87,57 @@ class LargestIslandDataset(ProceduralDataset):
         return grid
 
     def _get_largest_island(self, grid: list[list[int]]) -> int:
-        """Find the largest island in the grid"""
+        """Find the largest island in the grid using flat-buffer iterative flood fill."""
         rows, cols = len(grid), len(grid[0])
-        directions = [(-1, 0), (1, 0), (0, -1), (0, 1)]  # Up, Down, Left, Right
-        visited = set()
+        stride = cols + 2
 
-        def bfs(r, c):
-            area = 1
-            visited.add((r, c))
-            queue = deque([(r, c)])
-            while queue:
-                r, c = queue.popleft()
-                for dr, dc in directions:
-                    new_r, new_c = r + dr, c + dc
-                    if (
-                        self._is_valid_cell(new_r, new_c, rows, cols)
-                        and (new_r, new_c) not in visited
-                        and grid[new_r][new_c] == 1
-                    ):
-                        area += 1
-                        visited.add((new_r, new_c))
-                        queue.append((new_r, new_c))
-            return area
+        # 1-cell zero-padded flat buffer: 0 = water, 1 = unvisited land, 2 = visited land.
+        buf = bytearray(stride * (rows + 2))
+        off = stride + 1
+        for row in grid:
+            buf[off : off + cols] = row
+            off += stride
 
         max_area = 0
-        for r in range(rows):
-            for c in range(cols):
-                if grid[r][c] == 1 and (r, c) not in visited:
-                    max_area = max(max_area, bfs(r, c))
+        for row_start in range(stride + 1, (rows + 1) * stride, stride):
+            for pos in range(row_start, row_start + cols):
+                if buf[pos] == 1:
+                    buf[pos] = 2
+                    area = 1
+                    stack = [pos]
+                    pop = stack.pop
+                    append = stack.append
+                    while stack:
+                        p = pop()
+                        npos = p - stride
+                        if buf[npos] == 1:
+                            buf[npos] = 2
+                            area += 1
+                            append(npos)
+                        npos = p + stride
+                        if buf[npos] == 1:
+                            buf[npos] = 2
+                            area += 1
+                            append(npos)
+                        npos = p - 1
+                        if buf[npos] == 1:
+                            buf[npos] = 2
+                            area += 1
+                            append(npos)
+                        npos = p + 1
+                        if buf[npos] == 1:
+                            buf[npos] = 2
+                            area += 1
+                            append(npos)
+                    if area > max_area:
+                        max_area = area
 
         return max_area
 
     def _grid_to_string(self, grid: list[list[int]]) -> str:
         """Convert grid to a string representation"""
-        return "\n".join(" ".join(str(cell) for cell in row) for row in grid)
+        cell_str = _CELL_STR
+        return "\n".join(" ".join(map(cell_str.__getitem__, row)) for row in grid)
 
     def _string_to_board(self, grid_str: str) -> list[list[int]]:
         """Convert string representation to a grid"""
